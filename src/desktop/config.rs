@@ -1,5 +1,6 @@
 //! Kalıcı ayarlar.
 use crate::host::Perms;
+use crate::proto::Quality;
 use anyhow::{Context, Result};
 use rand::{Rng, RngCore};
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,17 @@ pub struct Config {
     /// Program açıkken bilgisayarı uyanık tut (oturum sırasında her zaman tutulur).
     pub keep_awake: bool,
     pub perms: Perms,
+    /// Son seçilen görüntü kalitesi ve çözünürlük sınırı; yeni oturumlar bununla açılır.
+    pub quality: Quality,
+    pub limit: u16,
+    /// Yeni sürüm çıkınca haber ver.
+    pub updates: bool,
+    /// Bildirimi gösterilmiş son sürüm.
+    pub seen_update: String,
+    /// Linux'ta uygulama menüsünde görün.
+    pub menu: bool,
+    /// Pencere kapatılınca arka planda çalışmayı sürdür.
+    pub tray: bool,
     /// Wayland'da daha önce verilen ekran paylaşım izni.
     pub portal_token: Option<String>,
 }
@@ -47,6 +59,8 @@ pub struct Recent {
     /// Unix saniyesi.
     pub last: u64,
     pub pinned: bool,
+    /// Uzaktan uyandırmak için ağ kartının adresi.
+    pub mac: Option<[u8; 6]>,
 }
 
 impl Default for Config {
@@ -66,7 +80,13 @@ impl Default for Config {
             scale: 1.0,
             previews: true,
             keep_awake: false,
-            perms: Perms { input: true, clipboard: true, files: true },
+            perms: Perms::ALL,
+            quality: Quality::Balanced,
+            limit: 0,
+            updates: true,
+            seen_update: String::new(),
+            menu: true,
+            tray: true,
             portal_token: None,
         }
     }
@@ -110,6 +130,11 @@ fn adopt_old(new: &std::path::Path, old: &std::path::Path) -> std::io::Result<()
     }
     // Ayar dosyası en son: yarıda kalırsa sonraki açılışta yeniden denenir.
     std::fs::copy(old.join("config.json"), new).map(|_| ())
+}
+
+/// Çalışan kopyanın notu (`gui::single`).
+pub fn instance_path() -> Result<PathBuf> {
+    Ok(path()?.with_file_name("calisan"))
 }
 
 impl Config {
@@ -174,7 +199,7 @@ impl Config {
     }
 }
 
-fn write_private(p: &std::path::Path, data: &[u8]) -> Result<()> {
+pub fn write_private(p: &std::path::Path, data: &[u8]) -> Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -241,6 +266,9 @@ mod tests {
             {"address":"104927053","name":"eski","os":"linux","last":1,"pinned":false}]}"#;
         let mut c: Config = serde_json::from_str(json).unwrap();
         assert!(c.previews && c.scale == 1.0);
+        let old = r#"{"perms":{"input":false,"clipboard":true,"files":true}}"#;
+        let p = serde_json::from_str::<Config>(old).unwrap().perms;
+        assert!(p.files && !p.browse && !p.power, "eski ayardan yeni izin açılmamalı");
         c.merge_spaced_ids();
         assert_eq!(c.history.len(), 1);
         assert_eq!((c.history[0].address.as_str(), c.history[0].name.as_str()), ("104927053", "yeni"));

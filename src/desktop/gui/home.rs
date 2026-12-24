@@ -301,6 +301,13 @@ impl App {
                 let r = &self.cfg.history[i];
                 self.rename = Some((r.address.clone(), shown_name(r)));
             }
+            Act::Wake => {
+                let mac = self.cfg.history[i].mac;
+                match mac.map(platform::wake) {
+                    Some(Ok(())) => self.say("Uyandırma isteği gönderildi, bilgisayarın açılması biraz sürebilir"),
+                    _ => self.say("Uyandırma isteği gönderilemedi"),
+                }
+            }
             Act::Remove => {
                 let r = self.cfg.history.remove(i);
                 forget_preview(&r.address);
@@ -372,6 +379,13 @@ impl App {
             ui.set_width(190.0);
             ui.spacing_mut().item_spacing.y = 2.0;
             let pin = if r.pinned { "Sabitlemeyi kaldır" } else { "Başa sabitle" };
+            if r.mac.is_some()
+                && menu_item(ui, icon::WAKE, "Uyandır", false)
+                    .on_hover_text("Aynı yerel ağdaysa ve ağdan uyandırma (Wake-on-LAN) açıksa çalışır")
+                    .clicked()
+            {
+                act = Some(Act::Wake);
+            }
             for (ico, name, a) in [
                 (icon::PIN, pin, Act::Pin),
                 (icon::PENCIL, "Yeniden adlandır", Act::Rename),
@@ -482,6 +496,7 @@ enum Act {
     Pick,
     Pin,
     Rename,
+    Wake,
     Remove,
 }
 

@@ -8,15 +8,20 @@ onları yönetir; telefonun kendi ekranını paylaşmaz.
 |---|---|---|
 | Windows | `RivaDesk.exe` (kurulumsuz) | Windows 10, 64 bit |
 | macOS | `RivaDesk-macOS.zip` (Intel + Apple Silicon) | 12.3 |
-| Linux | `.deb`, `.rpm`, `.AppImage` | glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36), PipeWire |
+| Linux | `RivaDesk-Linux.AppImage` (bütün dağıtımlar için tek dosya) | glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36), PipeWire |
 | Android | `RivaDesk.apk` | 8.0 |
 
 - 9 haneli kimlikle internet üzerinden veya aynı ağda IP ile bağlantı
 - Uçtan uca şifreleme: SPAKE2 + ChaCha20-Poly1305; aktarıcı içeriği göremez
-- Bağlantı onayı, fare/pano/dosya izinleri, izlenirken sürekli görünen uyarı şeridi
+- Bağlantı onayı, her özellik için ayrı izin, izlenirken sürekli görünen uyarı şeridi
 - Saniyede 60 kareye kadar VP9 video; bit hızı hatta kendiliğinden uyar. Yalnızca değişen
   bölgeler çizilir, ekran durunca görüntü keskinleşir
-- İki yönlü metin panosu, sürükle bırak ile dosya gönderme, çoklu monitör, tam ekran
+- Çözünürlük seçimi: 480p, 720p, 1080p, 1440p ya da özgün
+- Dosya yöneticisi: iki yönlü dosya ve klasör aktarımı, sürükle bırak
+- Karşı bilgisayarın sesi (Windows, Linux), yazılı sohbet, oturumu videoya kaydetme (WebM)
+- Kilitleme, yeniden başlatma, kapatma, ağdan uyandırma, yalnızca izleme
+- İki yönlü metin panosu, çoklu monitör, tam ekran, saatin yanındaki simge
+- Uygulama içi güncelleme: yeni sürümü bildirir, istenince SHA-256 ile doğrulayıp kurar
 - İsteğe bağlı sabit parola ve gözetimsiz erişim
 - **Süre sınırı yok.** Bağlantı koparsa kendiliğinden, yeniden onay istemeden geri gelir
   (15 dakika içinde); oturum sırasında bilgisayar uyumaz
@@ -31,8 +36,8 @@ onları yönetir; telefonun kendi ekranını paylaşmaz.
   açılış engellenir: Sistem Ayarları > Gizlilik ve Güvenlik > "Yine de Aç". Ekranı paylaşmak için
   aynı yerden Ekran Kaydı ve Erişilebilirlik iznini verin, sonra programı yeniden açın.
   Yeni sürüme geçince bu izinler yeniden istenir.
-- **Linux:** `sudo apt install ./rivadesk_*.deb` veya `sudo dnf install ./rivadesk-*.rpm`;
-  AppImage'a çalıştırma izni verip açmak da yeter.
+- **Linux:** `chmod +x RivaDesk-Linux.AppImage && ./RivaDesk-Linux.AppImage`. İlk açılışta uygulama
+  menüsüne eklenir. Eski deb/rpm paketini önce kaldırın.
 - **Android:** APK'yı açın, tarayıcıya ya da dosya yöneticisine "bilinmeyen uygulama yükleme"
   izni verin.
 
@@ -87,7 +92,8 @@ Tam ekrandan çıkış: Shift + F11. Gelen dosyalar İndirilenler klasörüne ka
 
 ## Sınırlar
 
-- Ses ve uzaktan dosya indirme yok.
+- Uzaktan yazdırma, ekran karartma ve ekran üzerine çizim yok. macOS kendi sesini paylaşamaz.
+- Yeni özellikler iki tarafta da 0.7 ister; 0.6 ile bağlantı onlarsız çalışmaya devam eder.
 - Video işlemcide kodlanır. 60 kare 1080p için ölçüldü (4 çekirdek 2,1 GHz'de kare başına
   yaklaşık 12 ms); 4K ekranda ve eski işlemcilerde kare hızı daha düşük olur.
 - macOS'ta ekran eski ve yavaş yoldan yakalanır, 60 kareye ulaşması beklenmez.
@@ -120,7 +126,7 @@ Dağıtım paketleri Linux'ta üretilir. Her betiğin başında gerekenler yazar
 | Betik | Çıktı |
 |---|---|
 | `cargo build --release --target x86_64-pc-windows-gnu` | Windows `.exe` (`gcc-mingw-w64-x86-64` gerekir) |
-| `paket/linux/build.sh` | `target/linux/` içinde deb, rpm, AppImage |
+| `paket/linux/build.sh` | `target/linux/` içinde `RivaDesk-Linux.AppImage`; `APPIMAGE_RUNTIME` ister |
 | `paket/macos/build.sh` | `target/RivaDesk-macOS.zip`; Mac'te de çalışır |
 | `android/build.sh` | `target/apk/RivaDesk.apk`; Android SDK + NDK gerekir |
 
@@ -139,6 +145,9 @@ Dağıtım paketleri Linux'ta üretilir. Her betiğin başında gerekenler yazar
 | `src/desktop/capture.rs`, `input.rs` | Ekran yakalama, fark bulma, kodlama kararı; fare ve klavye |
 | `src/desktop/dxgi.rs`, `x11.rs` | Windows ve X11'de hızlı ekran yakalama |
 | `src/desktop/pace.rs` | Bit hızını ve kare akışını hatta uydurma |
+| `src/update.rs` | Güncelleme denetimi, indirme, doğrulama ve yerine koyma |
+| `src/files.rs`, `src/sound.rs` | Dosya aktarımı ve klasör listesi; ses yakalama, kodlama, çalma |
+| `src/desktop/record.rs` | Oturumu WebM olarak kaydetme |
 | `src/video/` | VP9 kodlama ve çözme (libvpx) |
 | `src/desktop/wayland.rs` | Wayland'da portal ile ekran, fare ve klavye |
 | `src/desktop/platform.rs` | Uyku engelleme, sistemle başlatma, eksik izinler |
@@ -148,6 +157,7 @@ Dağıtım paketleri Linux'ta üretilir. Her betiğin başında gerekenler yazar
 
 ## Web sitesi
 
-Kaynak `site/` klasöründedir. `python3 site/hazirla.py`, `dagitim/` içindeki dosyalardan sürümü,
+Kaynak `site/` klasöründedir. Yeni sürümün notları önce `site/surumler.json` başına eklenir;
+kurulu uygulamalar güncellemeyi yayımlanan `surum.json` dosyasından öğrenir. `python3 site/hazirla.py`, `dagitim/` içindeki dosyalardan sürümü,
 boyutları ve SHA-256 özetlerini yazıp yayına hazır siteyi `yayin/` içine koyar. Vercel `vercel.json`
 sayesinde bu klasörü olduğu gibi yayımlar; `main` dalına her gönderimde site yenilenir.

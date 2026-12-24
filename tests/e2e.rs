@@ -60,7 +60,7 @@ async fn direct(h: &Arc<Host>) -> String {
 
 fn connect(addr: &str, pw: &str, relay: &str) -> Session {
     let rt = tokio::runtime::Handle::current();
-    Session::start(&rt, addr.into(), pw.into(), relay.into(), "test".into(), || {})
+    Session::start(&rt, addr.into(), pw.into(), relay.into(), "test".into(), config_dir().join("indirilen"), || {})
 }
 
 async fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
@@ -158,7 +158,7 @@ async fn full_session_through_relay() {
     let data: Vec<u8> = (0..700_000u32).map(|i| (i * 7 % 251) as u8).collect();
     let src = config_dir().join("örnek dosya.bin");
     std::fs::write(&src, &data).unwrap();
-    s.send_file(src);
+    s.files.send(src, "");
     let dst = h.download_dir.join("örnek dosya.bin");
     until("dosya bildirimi", || {
         let st = s.state.lock().unwrap();
@@ -261,14 +261,13 @@ async fn dropped_connection_resumes_without_asking_again() {
 /// Eski bağlantının koptuğunu host henüz bilmezken de istemci yerini alabilir.
 #[tokio::test(flavor = "multi_thread")]
 async fn resume_replaces_a_stale_session() {
-    use rivadesk::crypto::handshake_viewer;
     let (h, _i) = host(false, String::new());
     let addr = direct(&h).await;
     let open = |resume| {
         let addr = addr.clone();
         async move {
             let (r, w) = tokio::net::TcpStream::connect(addr).await.unwrap().into_split();
-            let (r, mut w) = handshake_viewer(r, w, "dogru-parola").await.unwrap();
+            let (r, mut w) = rivadesk::crypto::handshake_viewer(r, w, "dogru-parola").await.unwrap();
             let hello = ToHost::Hello { version: VERSION, name: "x".into(), resume };
             w.send(&hello).await.unwrap();
             (r, w)
@@ -304,7 +303,7 @@ async fn session_over_p2p() {
 
     for answer in [false, true] {
         let (r, w) = p2p::dial_on(bare(), to.clone()).await.unwrap();
-        let (mut r, mut w) = handshake_viewer(r, w, "dogru-parola").await.unwrap();
+        let (mut r, mut w) = rivadesk::crypto::handshake_viewer(r, w, "dogru-parola").await.unwrap();
         w.send(&ToHost::Hello { version: VERSION, name: "x".into(), resume: None }).await.unwrap();
         let req = until("istek", || h.state.lock().unwrap().request.take()).await;
         assert_eq!(req.address, "internet üzerinden");
@@ -321,4 +320,254 @@ async fn session_over_p2p() {
         while !matches!(r.recv().await.unwrap(), ToViewer::Rejected(_)) {}
     }
     until("oturum kapanışı", || h.state.lock().unwrap().active.is_none().then_some(())).await;
+}
+
+type RawIn = rivadesk::crypto::SecureReader<tokio::net::tcp::OwnedReadHalf>;
+type RawOut = rivadesk::crypto::SecureWriter<tokio::net::tcp::OwnedWriteHalf>;
+
+/// Mesajları tek tek denetleyen istemci; `modern`: sürüm 4 özelliklerini duyurur.
+async fn raw(addr: &str, modern: bool) -> (RawIn, RawOut) {
+    let (r, w) = tokio::net::TcpStream::connect(addr).await.unwrap().into_split();
+    let (mut r, mut w) = rivadesk::crypto::handshake_viewer(r, w, "dogru-parola").await.unwrap();
+    w.send(&ToHost::Hello { version: VERSION, name: "ham".into(), resume: None }).await.unwrap();
+    assert!(matches!(r.recv().await.unwrap(), ToViewer::Accepted(_)));
+    if modern {
+        w.send(&hello()).await.unwrap();
+    }
+    (r, w)
+}
+
+/// `f` bir değer verene dek gelen mesajlara bakar; kareleri onaylar.
+async fn wait_msg<T>(r: &mut RawIn, w: &mut RawOut, what: &str, mut f: impl FnMut(ToViewer) -> Option<T>) -> T {
+    let look = async {
+        loop {
+            let m: ToViewer = r.recv().await.unwrap();
+            if let ToViewer::FrameEnd(n) = m {
+                w.send(&ToHost::Ack(n)).await.unwrap();
+            }
+            if let Some(x) = f(m) {
+                return x;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(15), look).await.unwrap_or_else(|_| panic!("gelmedi: {what}"))
+}
+
+fn notice(m: ToViewer) -> Option<String> {
+    match m {
+        ToViewer::Notice(t) => Some(t),
+        _ => None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_features_work_and_respect_permissions() {
+    let dir = config_dir().join(format!("{:x}", rand::random::<u64>()));
+    std::fs::create_dir_all(dir.join("proje/alt")).unwrap();
+    std::fs::write(dir.join("proje/alt/a.bin"), vec![9u8; 300_000]).unwrap();
+    std::fs::write(dir.join("proje/b.txt"), "merhaba").unwrap();
+
+    let (h, _i) = host(true, String::new());
+    let mut h = Arc::into_inner(h).unwrap();
+    let powers = Arc::new(Mutex::new(vec![]));
+    let p = powers.clone();
+    h.power = Box::new(move |x| {
+        p.lock().unwrap().push(x);
+        Ok(())
+    });
+    h.sound = Box::new(|stop, mut out| {
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            out(&[1000; rivadesk::sound::BLOCK * 2]);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
+    });
+    let h = Arc::new(h);
+    let (mut r, mut w) = raw(&direct(&h).await, true).await;
+    wait_msg(&mut r, &mut w, "tanıtım", |m| match m {
+        ToViewer::Features(f) => Some(assert_eq!(f.version, LEVEL)),
+        _ => None,
+    })
+    .await;
+
+    // Çözünürlük: 300×200 ekran, kısa kenar 100.
+    w.send(&ToHost::Limit(100)).await.unwrap();
+    let size = |m| match m {
+        ToViewer::Resize { w, h } if (w, h) != (300, 200) => Some((w, h)),
+        _ => None,
+    };
+    assert_eq!(wait_msg(&mut r, &mut w, "küçük görüntü", size).await, (150, 100));
+
+    // Sohbet iki yönde.
+    w.send(&ToHost::Chat("selam".into())).await.unwrap();
+    until("sohbet", || h.state.lock().unwrap().chat.contains(&(false, "selam".into())).then_some(())).await;
+    assert!(h.say(" aleyküm selam "));
+    let text = |m| match m {
+        ToViewer::Chat(t) => Some(t),
+        _ => None,
+    };
+    assert_eq!(wait_msg(&mut r, &mut w, "yanıt", text).await, "aleyküm selam");
+
+    // Ses.
+    w.send(&ToHost::Sound(true)).await.unwrap();
+    let pcm = |m| match m {
+        ToViewer::Sound(d) => rivadesk::sound::decode(&d).ok(),
+        _ => None,
+    };
+    assert_eq!(wait_msg(&mut r, &mut w, "ses", pcm).await.len(), rivadesk::sound::BLOCK * 2);
+    w.send(&ToHost::Sound(false)).await.unwrap();
+
+    w.send(&ToHost::Power(Power::Lock)).await.unwrap();
+    until("kilitleme", || powers.lock().unwrap().contains(&Power::Lock).then_some(())).await;
+
+    // Klasör listesi ve klasörün bütünüyle alınması.
+    let path = dir.join("proje").to_string_lossy().into_owned();
+    w.send(&ToHost::List(path.clone())).await.unwrap();
+    let list = |m| match m {
+        ToViewer::Listing(l) => Some(l),
+        _ => None,
+    };
+    let l = wait_msg(&mut r, &mut w, "liste", list).await;
+    assert_eq!(l.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["alt", "b.txt"]);
+    w.send(&ToHost::Get(path.clone())).await.unwrap();
+    let (mut names, mut bytes) = (vec![], 0);
+    let done = wait_msg(&mut r, &mut w, "klasör", |m| match m {
+        ToViewer::FileBegin { name, .. } => {
+            names.push(name);
+            None
+        }
+        ToViewer::FileChunk(d) => {
+            bytes += d.len();
+            None
+        }
+        ToViewer::GetDone(e) => Some(e),
+        _ => None,
+    })
+    .await;
+    names.sort();
+    assert_eq!((done, bytes), (None, 300_007));
+    assert_eq!(names, ["proje/alt/a.bin", "proje/b.txt"]);
+
+    // Seçilen klasöre gönderme.
+    let put = |name: &str| ToHost::Put { dir: path.clone(), name: name.into(), size: 3 };
+    for m in [put("yeni/c.txt"), ToHost::FileChunk(b"abc".to_vec()), ToHost::FileEnd] {
+        w.send(&m).await.unwrap();
+    }
+    assert!(wait_msg(&mut r, &mut w, "kayıt", notice).await.starts_with("Dosya kaydedildi"));
+    assert_eq!(std::fs::read(dir.join("proje/yeni/c.txt")).unwrap(), b"abc");
+
+    // İzinler kapanınca hiçbiri çalışmaz ama bağlantı sürer.
+    h.update(|s| (s.perms.browse, s.perms.sound, s.perms.power) = (false, false, false));
+    w.send(&ToHost::List(path.clone())).await.unwrap();
+    let l = wait_msg(&mut r, &mut w, "ret", list).await;
+    assert!(l.entries.is_empty() && l.error.is_some());
+    for m in [ToHost::Get(path.clone()), ToHost::Power(Power::ShutDown), ToHost::Sound(true), put("d.txt")] {
+        w.send(&m).await.unwrap();
+        let t = wait_msg(&mut r, &mut w, "ret bildirimi", notice).await;
+        assert!(t.contains("izin vermiyor"), "{t}");
+    }
+    assert_eq!(*powers.lock().unwrap(), [Power::Lock]);
+    assert!(!dir.join("proje/d.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn old_viewer_never_gets_unknown_messages() {
+    let (h, _i) = host(true, String::new());
+    let (mut r, mut w) = raw(&direct(&h).await, false).await;
+    wait_msg(&mut r, &mut w, "kare", |m| matches!(m, ToViewer::FrameEnd(_)).then_some(())).await;
+    assert!(!h.can_chat() && !h.say("duyar mısın"));
+    w.send(&ToHost::Ping(7)).await.unwrap();
+    wait_msg(&mut r, &mut w, "pong", |m| match m {
+        ToViewer::Pong(t) => Some(assert_eq!(t, 7)),
+        ToViewer::Features(_) | ToViewer::Chat(_) => panic!("eski istemciye yeni mesaj gitti"),
+        _ => None,
+    })
+    .await;
+}
+
+/// 0.6 gibi davranan bilgisayar: duyuruyu sıradan ping sanır, yeni mesaj gelirse kopar.
+#[tokio::test(flavor = "multi_thread")]
+async fn old_host_never_gets_unknown_messages() {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    let old = tokio::spawn(async move {
+        let (r, w) = l.accept().await.unwrap().0.into_split();
+        let Ok(rivadesk::crypto::HostHandshake::Ok(mut r, mut w)) =
+            rivadesk::crypto::handshake_host(r, w, "dogru-parola").await
+        else {
+            panic!()
+        };
+        let ToHost::Hello { version, .. } = r.recv().await.unwrap() else { panic!() };
+        assert!((2..=3).contains(&version), "0.6 bu sürümü geri çevirirdi");
+        let info = HostInfo { name: "eski".into(), os: "linux".into(), monitors: vec!["1".into()], resume: [1; 16] };
+        w.send(&ToViewer::Accepted(info)).await.unwrap();
+        loop {
+            match r.recv::<ToHost>().await.unwrap() {
+                ToHost::Ping(t) => w.send(&ToViewer::Pong(t)).await.unwrap(),
+                ToHost::Quality(_) => return,
+                m => assert!(!m.modern(), "eski bilgisayara yeni mesaj gitti: {m:?}"),
+            }
+        }
+    });
+    let s = connect(&addr, "dogru-parola", "");
+    until("bağlantı", || (s.state.lock().unwrap().status == Status::Active).then_some(())).await;
+    s.send(ToHost::Limit(720));
+    s.chat("selam");
+    s.send(ToHost::Sound(true));
+    s.cancel_files();
+    until("gecikme", || s.state.lock().unwrap().latency).await;
+    assert!(s.state.lock().unwrap().features.is_none());
+    s.send(ToHost::Quality(Quality::Fast));
+    tokio::time::timeout(Duration::from_secs(10), old).await.unwrap().unwrap();
+}
+
+/// Gerçek istemciyle: dosya alma, klasör gönderme ve iptal.
+#[tokio::test(flavor = "multi_thread")]
+async fn viewer_downloads_uploads_and_cancels() {
+    let dir = config_dir().join(format!("{:x}", rand::random::<u64>()));
+    std::fs::create_dir_all(dir.join("k")).unwrap();
+    std::fs::write(dir.join("k/x.bin"), vec![3u8; 200_000]).unwrap();
+    std::fs::write(dir.join("dev"), vec![1u8; 40_000_000]).unwrap();
+    let (h, _i) = host(true, String::new());
+    let s = connect(&direct(&h).await, "dogru-parola", "");
+    until("özellikler", || s.state.lock().unwrap().features.clone()).await;
+    let pump = || {
+        for u in std::mem::take(&mut s.state.lock().unwrap().updates) {
+            if let Update::FrameEnd(n) = u {
+                s.send(ToHost::Ack(n));
+            }
+        }
+    };
+    s.send(ToHost::Get(dir.join("k").to_string_lossy().into_owned()));
+    let got = until("indirme", || {
+        pump();
+        s.state.lock().unwrap().saved.pop()
+    })
+    .await;
+    assert!(got.ends_with("k/x.bin"), "{}", got.display());
+    assert_eq!(std::fs::read(got).unwrap().len(), 200_000);
+
+    let to = dir.join("gelen");
+    s.files.send(dir.join("k"), &to.to_string_lossy());
+    until("klasör gönderme", || {
+        pump();
+        to.join("k/x.bin").metadata().ok().filter(|m| m.len() == 200_000)
+    })
+    .await;
+
+    // Büyük dosya yarıda bırakılır; ardından gönderilen küçük dosya yine ulaşır.
+    s.files.send(dir.join("dev"), &to.to_string_lossy());
+    until("başlama", || {
+        pump();
+        s.state.lock().unwrap().upload.clone()
+    })
+    .await;
+    s.cancel_files();
+    s.files.send(dir.join("k/x.bin"), &to.to_string_lossy());
+    until("iptalden sonra", || {
+        pump();
+        to.join("x.bin").metadata().ok().filter(|m| m.len() == 200_000)
+    })
+    .await;
+    assert!(!to.join("dev").exists(), "iptal edilen dosya kalmamalı");
 }

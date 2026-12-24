@@ -18,7 +18,7 @@
 @UST@<main id="icerik">
 <div class="ust"><div class="in"><h1>Yardım</h1><p>Kurulumdan internet üzerinden bağlanmaya kadar gereken adımlar.</p></div></div>
 <div class="in doc">
-  <aside><nav aria-label="Bu sayfada"><a href="#kurulum">Kurulum</a><a href="#baglanti">İlk bağlantı</a><a href="#internet">İnternet üzerinden</a><a href="#onaysiz">Kendi bilgisayarınız</a><a href="#kisayol">Kısayollar</a><a href="#sorun">Sorun giderme</a><a href="#veri">Veri ve gizlilik</a></nav></aside>
+  <aside><nav aria-label="Bu sayfada"><a href="#kurulum">Kurulum</a><a href="#guncelleme">Güncelleme</a><a href="#baglanti">İlk bağlantı</a><a href="#internet">İnternet üzerinden</a><a href="#onaysiz">Kendi bilgisayarınız</a><a href="#oturum">Oturum araçları</a><a href="#kisayol">Kısayollar</a><a href="#sorun">Sorun giderme</a><a href="#veri">Veri ve gizlilik</a></nav></aside>
   <div>
     <section id="kurulum"><h2>Kurulum</h2>
       <h3>Windows</h3>
@@ -27,11 +27,16 @@
       <ol><li>Zip'i açın, Riva Desk'i Uygulamalar klasörüne taşıyıp açın.</li><li>Engellenirse Sistem Ayarları, Gizlilik ve Güvenlik bölümünde en alttaki “Yine de Aç” düğmesine basın.</li><li>Bu Mac'e bağlanılacaksa aynı bölümden Ekran Kaydı ve Erişilebilirlik iznini verip programı yeniden açın.</li></ol>
       <p>Programı güncelleyince bu iki izin yeniden istenir. macOS sürümü deneme aşamasındadır.</p>
       <h3>Linux</h3>
-      <p>Ubuntu, Debian ve Mint:</p><div class="code"><code>sudo apt install ./@DEB-AD@</code><button type="button">Kopyala</button></div>
-      <p>Fedora:</p><div class="code"><code>sudo dnf install ./@RPM-AD@</code><button type="button">Kopyala</button></div>
-      <p>Diğer dağıtımlarda AppImage'ı çalıştırılabilir yapıp açın:</p><div class="code"><code>chmod +x @APPI-AD@ &amp;&amp; ./@APPI-AD@</code><button type="button">Kopyala</button></div>
+      <p>Bütün dağıtımlar için tek dosya vardır. İndirdiğiniz klasörde uçbirime şunu yazın:</p><div class="code"><code>chmod +x @LIN-AD@ &amp;&amp; ./@LIN-AD@</code><button type="button">Kopyala</button></div>
+      <p>Dosya yöneticisinden de yapabilirsiniz: dosyaya sağ tıklayıp özelliklerinden çalıştırma iznini verin, sonra çift tıklayın. İlk açılışta uygulama menüsüne eklenir. Dosyayı kalıcı duracağı bir klasöre koyun.</p>
+      <p>Eskiden deb ya da rpm kurduysanız önce <code>sudo apt remove rivadesk</code> ya da <code>sudo dnf remove rivadesk</code> ile kaldırın. Ayarlarınız ve kimliğiniz kalır.</p>
       <h3>Android</h3>
       <ol><li>APK dosyasını telefona indirip açın.</li><li>Telefon sorarsa tarayıcınıza “bilinmeyen uygulama yükleme” izni verin.</li></ol>
+    </section>
+    <section id="guncelleme"><h2>Güncelleme</h2>
+      <p>Riva Desk yeni sürüm olup olmadığına kendisi bakar ve çıkınca bildirim gösterir. Hiçbir şey siz istemeden inmez. “Güncelle” deyince dosyayı indirir, doğrular, eskisinin yerine koyar ve yeniden açılır. Ayarlarınız, kimliğiniz ve listeniz kalır.</p>
+      <p>Bu özellik 0.7.0 ile geldi. 0.6.0 ve öncesini kullanıyorsanız yeni sürümü bir kez siteden indirin. Denetimi Ayarlar'dan kapatabilirsiniz.</p>
+      <p>Android'de telefon ilk seferde Riva Desk'e uygulama yükleme izni vermenizi ister.</p>
     </section>
     <section id="baglanti"><h2>İlk bağlantı</h2>
       <p>İki cihaz da aynı Wi-Fi veya kablolu ağdaysa ek ayar gerekmez.</p>
@@ -41,7 +46,7 @@
     <section id="internet"><h2>İnternet üzerinden bağlanma</h2>
       <p>Ayar gerekmez. Program internete bağlanınca ana ekrandaki mavi kartta 9 haneli kimliğiniz görünür.</p>
       <ol><li>Karşı taraf size kimliğini ve parolasını göndersin. “Daveti kopyala” ikisini de tek mesajda hazırlar.</li><li>Kimliği ve parolayı yazıp Bağlan'a basın.</li><li>Karşı taraf “Kabul et” deyince ekran açılır.</li></ol>
-      <p>Cihazlar çoğunlukla doğrudan birbirine bağlanır. Ağ buna izin vermezse şifreli veri ortak bir aktarıcıdan geçer. Ortak aktarıcının hızı düşüktür: görüntü belirgin biçimde yavaşlar ve program bunu ekranda bildirir. Böyle bir durumda kaliteyi Hızlı yapın ya da cihazlardan birini başka bir ağa, örneğin telefonun internetine bağlayın. Aktarıcı içeriği göremez, ancak cihazların IP adreslerini ve aktarılan veri miktarını görür. Bu aktarıcıları iroh adlı açık kaynak projenin ekibi (n0.computer) işletir.</p>
+      <p>Cihazlar çoğunlukla doğrudan birbirine bağlanır. Ağ buna izin vermezse şifreli veri ortak bir aktarıcıdan geçer. Ortak aktarıcının hızı düşüktür: görüntü belirgin biçimde yavaşlar ve program bunu ekranda bildirir. Böyle bir durumda çözünürlüğü 720p ya da 480p yapın ya da cihazlardan birini başka bir ağa, örneğin telefonun internetine bağlayın. Aktarıcı içeriği göremez, ancak cihazların IP adreslerini ve aktarılan veri miktarını görür. Bu aktarıcıları iroh adlı açık kaynak projenin ekibi (n0.computer) işletir.</p>
       <h3>Kendi aktarıcınız (isteğe bağlı)</h3>
       <p>Bir Linux sunucunuz varsa bütün trafiği kendi sunucunuzdan geçirebilirsiniz. Sunucuda şu komutu çalıştırın:</p>
       <div class="code"><code>curl -fsSL https://rivadesk.vercel.app/kur.sh | sudo bash</code><button type="button">Kopyala</button></div>
@@ -50,8 +55,12 @@
     <section id="onaysiz"><h2>Kendi bilgisayarınıza onaysız bağlanma</h2>
       <p>Başında kimsenin olmadığı bir bilgisayar için Ayarlar'dan sabit parola belirleyin, onay istemeden kabul etmeyi ve sistemle birlikte başlatmayı açın. Uzun ve başka yerde kullanmadığınız bir parola seçin: bilen herkes bağlanabilir.</p>
     </section>
+    <section id="oturum"><h2>Oturum araçları</h2>
+      <p>Bunların çoğu için iki cihazda da 0.7.0 ve üstü gerekir.</p>
+      <table class="tb"><tr><td>Çözünürlük</td><td>Üst çubuktaki kalite menüsünden 480p, 720p, 1080p, 1440p ya da Özgün seçin. Görüntü karşı ekranın kendi çözünürlüğünden büyük olamaz. Seçiminiz sonraki oturumda da geçerlidir.</td></tr><tr><td>Dosyalar</td><td>Karşı bilgisayarın klasörlerini açar. Dosya ya da klasör indirebilir, açık olan klasöre gönderebilirsiniz.</td></tr><tr><td>Ses</td><td>Hoparlör düğmesi karşı bilgisayarın sesini açar. Mac'in sesi paylaşılamaz.</td></tr><tr><td>Sohbet</td><td>İki taraf da yazabilir. Yazılanlar oturum bitince silinir.</td></tr><tr><td>Üç nokta menüsü</td><td>Ekran görüntüsü, videoya kaydetme, yalnızca izleme, kilitleme, yeniden başlatma ve kapatma.</td></tr><tr><td>Uyandır</td><td>Kayıtlı bilgisayarın menüsündedir. Aynı yerel ağda olmanız ve o bilgisayarda Wake-on-LAN'ın açık olması gerekir.</td></tr></table>
+    </section>
     <section id="kisayol"><h2>Kısayollar</h2>
-      <table class="tb"><tr><td>Shift + F11</td><td>Tam ekranı açar, kapatır</td></tr><tr><td>Tuş gönder</td><td>Alt + Tab, Alt + F4, Ctrl + Shift + Esc gibi, kendi bilgisayarınızın yakalayacağı tuşları karşıya yollar</td></tr><tr><td>Dosyayı pencereye bırakmak</td><td>Karşı bilgisayarın İndirilenler klasörüne gönderir</td></tr></table>
+      <table class="tb"><tr><td>Shift + F11</td><td>Tam ekranı açar, kapatır</td></tr><tr><td>Tuş gönder</td><td>Alt + Tab, Alt + F4, Ctrl + Shift + Esc gibi, kendi bilgisayarınızın yakalayacağı tuşları karşıya yollar</td></tr><tr><td>Dosyayı pencereye bırakmak</td><td>Dosyalar penceresinde açık olan klasöre, kapalıysa İndirilenler klasörüne gönderir</td></tr></table>
     </section>
     <section id="sorun"><h2>Sorun giderme</h2>
       <h3>Kimlik numarası çıkmıyor ya da site açılmıyor</h3><p>İnternet sağlayıcınız <code>rivadesk.vercel.app</code> adresini engelliyor olabilir. Bilgisayarı telefonunuzun internetine bağlayıp programı yeniden açın. Numara orada çıkıyorsa sorun ev internetinizdedir. Windows sürümünü <a href="https://github.com/utkuince07/rivadesk/raw/main/yayin/indir/@WIN-AD@">GitHub'dan da indirebilirsiniz</a>. İki cihaz aynı ağdaysa kimlik olmadan, mavi karttaki yerel ağ adresiyle bağlanabilirsiniz.</p>
@@ -59,11 +68,11 @@
       <h3>“Port 7420 başka bir programda açık” yazıyor</h3><p>Riva Desk iki kez açılmış olabilir. Diğer pencereyi kapatın.</p>
       <h3>Ekranı görüyorum ama fare çalışmıyor</h3><p>Karşı tarafta “Fare ve klavye” izni kapalı olabilir. Mac'te Erişilebilirlik iznini, Wayland'da uzaktan etkileşim seçeneğini de kontrol edin. Windows'un yönetici pencereleri uzaktan kullanılamaz.</p>
       <h3>Bazı harfler yazılmıyor</h3><p>Wayland kullanan Linux'ta yalnızca o bilgisayarın klavye düzenindeki harfler yazılabilir. Türkçe harfler için orada Türkçe klavye düzenini ekleyip seçin.</p>
-      <h3>Görüntü takılıyor</h3><p>Oturum penceresindeki kalite menüsünden daha hızlı bir seçenek deneyin. İki cihazda da son sürüm olsun, akıcı video için 0.6.0 ve üstü gerekir.</p>
+      <h3>Görüntü takılıyor</h3><p>Oturum penceresindeki kalite menüsünden çözünürlüğü 720p ya da 480p yapın. İki cihazda da son sürüm olsun, akıcı video için 0.6.0 ve üstü gerekir.</p>
     </section>
     <section id="veri"><h2>Program nereye bağlanır?</h2>
       <p>Parolanız, kullanım istatistiği, e-posta ya da telefon numarası hiçbir yere gönderilmez.</p>
-      <table class="tb"><thead><tr><th scope="col">Nereye</th><th scope="col">Ne zaman</th><th scope="col">Ne gider</th></tr></thead><tbody><tr><td>Bağlandığınız bilgisayar</td><td>Oturum boyunca</td><td>Cihazınızın adı, ekran, fare, tuşlar, pano metni ve gönderdiğiniz dosyalar. Hepsi uçtan uca şifrelidir.</td></tr><tr><td>Kimlik hizmeti (rivadesk.vercel.app)</td><td>Program açılınca ve kimlik yazıp bağlanırken</td><td>Cihazınıza hep aynı numarayı veren gizli kod ya da aradığınız kimlik, bir de IP adresiniz. Parolanız gitmez.</td></tr><tr><td>Ortak aktarıcı (iroh, n0.computer)</td><td>Program internetteyken</td><td>Cihazların IP adresleri. Doğrudan bağlantı kurulamazsa şifreli veri de buradan geçer.</td></tr><tr><td>Kendi aktarıcınız</td><td>Yalnızca siz ayarlarsanız</td><td>Trafik ortak aktarıcı yerine sizin sunucunuzdan geçer.</td></tr></tbody></table>
+      <table class="tb"><thead><tr><th scope="col">Nereye</th><th scope="col">Ne zaman</th><th scope="col">Ne gider</th></tr></thead><tbody><tr><td>Bağlandığınız bilgisayar</td><td>Oturum boyunca</td><td>Cihazınızın adı, ekran, fare, tuşlar, pano metni, ses, sohbet ve aktardığınız dosyalar. Hepsi uçtan uca şifrelidir.</td></tr><tr><td>Kimlik hizmeti (rivadesk.vercel.app)</td><td>Program açılınca ve kimlik yazıp bağlanırken</td><td>Cihazınıza hep aynı numarayı veren gizli kod ya da aradığınız kimlik, bir de IP adresiniz. Parolanız gitmez.</td></tr><tr><td>Güncelleme denetimi (rivadesk.vercel.app, açılmazsa GitHub)</td><td>Program açıkken arada bir</td><td>Yalnızca IP adresiniz. Ayarlar'dan kapatılabilir.</td></tr><tr><td>Ortak aktarıcı (iroh, n0.computer)</td><td>Program internetteyken</td><td>Cihazların IP adresleri. Doğrudan bağlantı kurulamazsa şifreli veri de buradan geçer.</td></tr><tr><td>Kendi aktarıcınız</td><td>Yalnızca siz ayarlarsanız</td><td>Trafik ortak aktarıcı yerine sizin sunucunuzdan geçer.</td></tr></tbody></table>
     </section>
   </div>
 </div></main>

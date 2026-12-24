@@ -1,8 +1,13 @@
 //! Ana pencere: yan menü, sayfalar, gelen istek onayı.
+mod chat;
+mod explorer;
 mod home;
 mod session;
 mod settings;
+mod single;
 mod theme;
+mod tray;
+mod update;
 
 use crate::config::{random_password, Config};
 use crate::host::{Host, RelayStatus};
@@ -51,12 +56,34 @@ struct App {
     local_ip: (Instant, Option<String>),
     missing: (Instant, Vec<platform::Missing>),
     logo: Option<egui::TextureHandle>,
+    /// Bağlanan kişiyle sohbet.
+    chat: chat::Chat,
+    chat_count: usize,
+    updates: update::Updates,
+    tray: Option<tray::Tray>,
+    tray_tx: std::sync::mpsc::Sender<tray::Event>,
+    tray_rx: std::sync::mpsc::Receiver<tray::Event>,
+    /// Pencere kapalı, simge durumunda.
+    hidden: bool,
+    quitting: bool,
 }
 
 const RENDERER: &str = "RIVADESK_RENDERER";
 
 pub fn run(rt: tokio::runtime::Handle, connect: Option<String>, password: String) -> anyhow::Result<()> {
+    let gl = std::env::var(RENDERER).is_ok_and(|r| r == "gl");
+    let old_version = std::env::var(crate::update::FROM).ok();
+    // Güncellemeden sonra açılan kopya, kapanmakta olan eskisine takılmamalı.
+    let first = connect.is_none() && !gl && old_version.is_none();
+    if first && single::hand_over() {
+        return Ok(());
+    }
+    std::thread::spawn(crate::update::clean);
     let cfg = Config::load()?;
+    #[cfg(target_os = "linux")]
+    if cfg.menu {
+        platform::app_menu(true);
+    }
     let fixed = !cfg.fixed_password.is_empty();
     let host = Arc::new(Host::new(
         if fixed { cfg.fixed_password.clone() } else { random_password() },
@@ -70,7 +97,7 @@ pub fn run(rt: tokio::runtime::Handle, connect: Option<String>, password: String
         [icon.width() as usize, icon.height() as usize],
         &icon,
     );
-    let gl = std::env::var(RENDERER).is_ok_and(|r| r == "gl");
+    let alone = connect.is_none();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Riva Desk")
@@ -103,6 +130,14 @@ pub fn run(rt: tokio::runtime::Handle, connect: Option<String>, password: String
                 let _ = id_tx.send(id);
             });
             rt.spawn(host.clone().run());
+            let (tray_tx, tray_rx) = std::sync::mpsc::channel();
+            if alone {
+                let (tx, ctx) = (tray_tx.clone(), cc.egui_ctx.clone());
+                single::listen(move || {
+                    let _ = tx.send(tray::Event::Open);
+                    ctx.request_repaint();
+                });
+            }
             let mut app = App {
                 address: connect.clone().unwrap_or_default(),
                 password,
@@ -115,6 +150,7 @@ pub fn run(rt: tokio::runtime::Handle, connect: Option<String>, password: String
                 page_since: Instant::now(),
                 draft: cfg.clone(),
                 awake: cfg.keep_awake.then(KeepAwake::new),
+                updates: update::Updates::new(cc.egui_ctx.clone(), rt.clone(), cfg.updates),
                 cfg,
                 rt,
                 host,
@@ -122,13 +158,23 @@ pub fn run(rt: tokio::runtime::Handle, connect: Option<String>, password: String
                 page: Page::Home,
                 view: None,
                 error: None,
-                toast: None,
+                toast: old_version.map(|_| (Instant::now(), format!("Riva Desk {} sürümüne güncellendi", crate::update::CURRENT))),
                 asked: false,
                 autostart: platform::autostart(),
                 local_ip: (Instant::now(), local_ip()),
                 missing: (Instant::now(), platform::missing_permissions()),
                 logo: Some(cc.egui_ctx.load_texture("logo", logo, egui::TextureOptions::LINEAR)),
+                chat: Default::default(),
+                chat_count: 0,
+                tray: None,
+                tray_tx,
+                tray_rx,
+                hidden: false,
+                quitting: false,
             };
+            if alone {
+                app.show_tray(&cc.egui_ctx);
+            }
             if connect.is_some() && !app.password.is_empty() {
                 app.connect(&cc.egui_ctx);
             }
@@ -164,14 +210,57 @@ impl eframe::App for App {
         while let Ok(id) = self.id_rx.try_recv() {
             self.cfg.id = Some(id);
         }
-        let pending = self.host.state.lock().unwrap().request.is_some();
-        if pending && !self.asked {
-            use egui::ViewportCommand as V;
-            ctx.send_viewport_cmd(V::Minimized(false));
-            ctx.send_viewport_cmd(V::Focus);
-            ctx.send_viewport_cmd(V::RequestUserAttention(egui::UserAttentionType::Critical));
+        while let Ok(e) = self.tray_rx.try_recv() {
+            match e {
+                tray::Event::Open => self.reveal(ctx),
+                tray::Event::Quit => self.quit(ctx),
+            }
         }
-        self.asked = pending;
+        if self.updates.state.lock().unwrap().stage == update::Stage::Done && !self.quitting {
+            self.quit(ctx);
+        }
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && self.cfg.tray && self.tray.is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            // Uzak oturum arka planda unutulmasın.
+            if let Some(mut v) = self.view.take() {
+                v.leave(ctx);
+                self.keep_preview(&v);
+            }
+            if !std::mem::replace(&mut self.hidden, true) {
+                platform::notify("Riva Desk arka planda çalışıyor", "Bilgisayarınıza bağlanılabilir. Kapatmak için saatin yanındaki simgeyi kullanın.");
+            }
+        }
+        self.announce_update();
+
+        let focused = ctx.input(|i| i.focused);
+        let (request, lines, who) = {
+            let s = self.host.state.lock().unwrap();
+            let last = s.chat.last().filter(|l| !l.0).map(|l| l.1.clone());
+            (
+                s.request.as_ref().map(|r| r.name.clone()),
+                (s.chat.len(), last),
+                s.active.as_ref().map(|a| a.name.clone()),
+            )
+        };
+        if request.is_some() && !self.asked {
+            use egui::ViewportCommand as V;
+            self.reveal(ctx);
+            ctx.send_viewport_cmd(V::RequestUserAttention(egui::UserAttentionType::Critical));
+            if !focused {
+                let name = request.as_deref().unwrap_or_default();
+                platform::notify("Bağlantı isteği", &format!("{name} bu bilgisayara bağlanmak istiyor."));
+            }
+        }
+        self.asked = request.is_some();
+        if lines.0 != std::mem::replace(&mut self.chat_count, lines.0) {
+            if let Some(text) = lines.1 {
+                self.chat.open = true;
+                if !focused {
+                    platform::notify(&who.unwrap_or_default(), &text);
+                }
+            }
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -182,8 +271,20 @@ impl eframe::App for App {
                 self.cfg.remember(&addr, &name, &os);
                 self.save();
             }
+            if let Some((addr, mac)) = v.mac() {
+                if let Some(r) = self.cfg.history.iter_mut().find(|r| r.address == addr && r.mac != Some(mac)) {
+                    r.mac = Some(mac);
+                    self.save();
+                }
+            }
             match v.show(ui, &self.rt) {
-                None => self.view = Some(v),
+                None => {
+                    if (v.quality, v.limit) != (self.cfg.quality, self.cfg.limit) {
+                        (self.cfg.quality, self.cfg.limit) = (v.quality, v.limit);
+                        self.save();
+                    }
+                    self.view = Some(v)
+                }
                 Some(end) => {
                     v.leave(&ctx);
                     self.keep_preview(&v);
@@ -221,17 +322,58 @@ impl eframe::App for App {
         }
         self.rename_dialog(&ctx);
         self.request_dialog(&ctx);
+        self.update_dialog(&ctx);
+        self.host_chat(&ctx);
         self.show_toast(&ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        if let Some(v) = self.view.take() {
+        if let Some(mut v) = self.view.take() {
+            v.leave(&egui::Context::default());
             self.keep_preview(&v);
         }
     }
 }
 
 impl App {
+    fn show_tray(&mut self, ctx: &egui::Context) {
+        let ctx = ctx.clone();
+        self.tray = if self.cfg.tray {
+            tray::Tray::new(self.tray_tx.clone(), move || ctx.request_repaint())
+        } else {
+            None
+        };
+    }
+
+    /// Gizlenmiş ya da küçültülmüş pencereyi öne getirir.
+    fn reveal(&mut self, ctx: &egui::Context) {
+        use egui::ViewportCommand as V;
+        self.hidden = false;
+        ctx.send_viewport_cmd(V::Visible(true));
+        ctx.send_viewport_cmd(V::Minimized(false));
+        ctx.send_viewport_cmd(V::Focus);
+    }
+
+    fn quit(&mut self, ctx: &egui::Context) {
+        self.quitting = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    fn host_chat(&mut self, ctx: &egui::Context) {
+        let (who, lines) = {
+            let s = self.host.state.lock().unwrap();
+            (s.active.as_ref().map(|a| a.name.clone()), s.chat.clone())
+        };
+        match who {
+            Some(who) => {
+                if let Some(text) = self.chat.show(ctx, &who, &lines) {
+                    self.host.say(&text);
+                }
+            }
+            None => self.chat = Default::default(),
+        }
+    }
+
     fn connect(&mut self, ctx: &egui::Context) {
         self.error = None;
         let addr = self.address.trim().to_string();
@@ -251,10 +393,11 @@ impl App {
             self.password.trim().to_string(),
             p2p::or_builtin(&self.cfg.relay),
             proto::device_name(),
+            crate::files::download_dir(),
             move || wake.request_repaint(),
         );
         self.password.clear();
-        self.view = Some(View::new(session));
+        self.view = Some(View::new(session, self.cfg.quality, self.cfg.limit));
     }
 
     /// Oturumun son görüntüsünü bilgisayar kartında göstermek için saklar.
@@ -334,6 +477,11 @@ impl App {
                         if button(ui, Kind::Plain, Some(icon::UNPLUG), "Bağlantıyı kes", None).clicked() {
                             self.host.disconnect();
                         }
+                        if self.host.can_chat()
+                            && button(ui, Kind::Plain, Some(icon::CHAT), "Sohbet", None).clicked()
+                        {
+                            self.chat.open ^= true;
+                        }
                     });
                 });
             });
@@ -410,6 +558,7 @@ impl App {
                     })
                     .response
                     .on_hover_text(tip);
+                    self.update_badge(ui, slim);
                 });
             });
     }
@@ -440,7 +589,9 @@ impl App {
                     muted(ui, address);
                 });
                 ui.add_space(12.0);
-                self.perm_rows(ui);
+                // Küçük pencerede düğmeler hep görünür kalsın.
+                let h = (ctx.content_rect().height() - 360.0).max(90.0);
+                egui::ScrollArea::vertical().max_height(h).show(ui, |ui| self.perm_rows(ui));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(icon::WARNING).font(icons(17.0)).color(p.amber));
@@ -475,7 +626,10 @@ impl App {
         for (ico, name, on) in [
             (icon::MOUSE, "Fare ve klavye", &mut p.input),
             (icon::CLIPBOARD, "Pano paylaşımı", &mut p.clipboard),
-            (icon::FILE_UP, "Dosya alma", &mut p.files),
+            (icon::FILE_UP, "Dosya gönderebilsin", &mut p.files),
+            (icon::FOLDER, "Dosyalarımı görüp alabilsin", &mut p.browse),
+            (icon::SOUND, "Bilgisayarın sesi", &mut p.sound),
+            (icon::POWER, "Kilitleme ve kapatma", &mut p.power),
         ] {
             row(ui, ico, name, "", |ui| toggle(ui, on, name));
         }

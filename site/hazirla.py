@@ -2,9 +2,11 @@
 """Siteyi yayına hazırlar: yayin/ (sayfalar, varlıklar ve indirme dosyaları).
 
 Sürüm, dosya boyutu ve SHA-256 özetleri dagitim/ içindeki gerçek dosyalardan yazılır.
-Yeni sürümde yalnızca bu betiği yeniden çalıştırmak yeter.
+Yeni sürümde notları `site/surumler.json` başına ekleyip bu betiği yeniden çalıştırmak yeter;
+kurulu uygulamalar güncellemeyi yayımlanan `surum.json` dosyasından öğrenir.
 """
 import hashlib
+import json
 import pathlib
 import re
 import shutil
@@ -14,9 +16,11 @@ OUT, DIST = ROOT / "yayin", ROOT / "dagitim"
 V = re.search(r'^version = "(.+?)"', (ROOT / "Cargo.toml").read_text(), re.M).group(1)
 FILES = {
     "WIN": "RivaDesk-Windows.zip", "MAC": "RivaDesk-macOS.zip", "APK": "RivaDesk.apk",
-    "DEB": f"rivadesk_{V}_amd64.deb", "RPM": f"rivadesk-{V}-1.x86_64.rpm",
-    "APPI": f"RivaDesk-{V}-x86_64.AppImage",
+    "LIN": "RivaDesk-Linux.AppImage",
 }
+UPDATE = {"WIN": "windows", "MAC": "macos", "APK": "android", "LIN": "linux"}
+NEWS = json.loads((ROOT / "site/surumler.json").read_text())
+assert NEWS[0]["surum"] == V, "site/surumler.json içine bu sürümün notlarını ekleyin"
 
 if OUT.exists():
     shutil.rmtree(OUT)
@@ -24,13 +28,17 @@ shutil.copytree(ROOT / "site/varlik", OUT / "varlik")
 (OUT / "indir").mkdir()
 
 values = {"SURUM": V, "I-WIN": "\ue692", "I-MAC": "\ue516", "I-LIN": "\ueb02", "I-AND": "\ue008"}
-rows = []
+rows, packages = [], {}
 for key, name in FILES.items():
     data = (DIST / name).read_bytes()
     (OUT / "indir" / name).write_bytes(data)
     values |= {key: f"indir/{name}", f"{key}-AD": name,
                f"{key}-MB": f"{len(data) / 1e6:.1f} MB".replace(".", ",")}
-    rows.append(f"<tr><td>{name}</td><td><code>{hashlib.sha256(data).hexdigest()}</code></td></tr>")
+    digest = hashlib.sha256(data).hexdigest()
+    rows.append(f"<tr><td>{name}</td><td><code>{digest}</code></td></tr>")
+    packages[UPDATE[key]] = {"yol": f"indir/{name}", "boyut": len(data), "sha256": digest}
+# Uygulamaların güncelleme denetimi bunu okur (src/update.rs).
+(OUT / "surum.json").write_text(json.dumps({"dosyalar": packages, "surumler": NEWS}, ensure_ascii=False, indent=1))
 values["OZET"] = "".join(rows)
 values["WIN-SAYI"] = values["WIN-MB"].removesuffix(" MB")
 

@@ -13,6 +13,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
@@ -54,6 +55,15 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
     private TextView status, detail, info, modeButton;
     private View bar, keyRow, handle;
     private int mods, monitors = 1;
+    /** Karşı taraf 0.7 ve sonrası: çözünürlük, ses, sohbet, dosyalar. */
+    private boolean modern, sound;
+    private Speaker speaker;
+    private JSONArray chat = new JSONArray();
+    private int chatSeen;
+    private LinearLayout chatLines, fileRows;
+    private TextView fileTitle;
+    private String folder = "", parent;
+    private boolean activeBefore;
     private final TextView[] modKeys = new TextView[3];
     private boolean running, remembered;
     private ClipboardManager clipboard;
@@ -77,10 +87,12 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
         clipSeen = clipStamp();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         clean(outbox());
+        clean(inbox());
 
         String device = Settings.Global.getString(getContentResolver(), Settings.Global.DEVICE_NAME);
         Core.init(getApplicationContext());
-        session = Core.start(address, password, store.relay(), device == null || device.isEmpty() ? Build.MODEL : device);
+        session = Core.start(address, password, store.relay(), device == null || device.isEmpty() ? Build.MODEL : device,
+                inbox().getPath());
         build();
         view.session = session;
         view.direct = store.direct();
@@ -265,11 +277,24 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
 
     private void menu(View at) {
         PopupMenu m = new PopupMenu(this, at);
-        SubMenu q = m.getMenu().addSubMenu("Görüntü kalitesi");
-        String[] names = {"Hızlı (yavaş bağlantı)", "Dengeli", "En iyi"};
+        if (modern) {
+            SubMenu r = m.getMenu().addSubMenu("Çözünürlük");
+            int[] sizes = {0, 1440, 1080, 720, 480};
+            for (int n : sizes) {
+                choice(r, n == 0 ? "Özgün" : n + "p", store.limit() == n, () -> {
+                    store.limit(n);
+                    Core.limit(session, n);
+                });
+            }
+        }
+        SubMenu q = m.getMenu().addSubMenu("Sıkıştırma");
+        String[] names = {"Hızlı (yavaş bağlantı)", "Dengeli", "En iyi görüntü"};
         for (int i = 0; i < 3; i++) {
             int n = i;
-            on(q, names[i], () -> Core.quality(session, n));
+            choice(q, names[i], store.quality() == n, () -> {
+                store.quality(n);
+                Core.quality(session, n);
+            });
         }
         if (monitors > 1) {
             SubMenu s = m.getMenu().addSubMenu("Ekran değiştir");
@@ -277,6 +302,15 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
                 int n = i;
                 on(s, "Ekran " + (i + 1), () -> Core.monitor(session, n));
             }
+        }
+        if (modern) {
+            on(m.getMenu(), sound ? "Sesi kapat" : "Sesi aç", this::toggleSound);
+            on(m.getMenu(), "Sohbet", this::openChat);
+            on(m.getMenu(), "Karşı bilgisayarın dosyaları", this::openFiles);
+            SubMenu s = m.getMenu().addSubMenu("Bilgisayarı kilitle veya kapat");
+            on(s, "Kilitle", () -> Core.power(session, Core.LOCK));
+            on(s, "Yeniden başlat", () -> askPower("yeniden başlatılsın", Core.RESTART));
+            on(s, "Kapat", () -> askPower("kapatılsın", Core.SHUT_DOWN));
         }
         on(m.getMenu(), "Dosya gönder", () -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
@@ -298,6 +332,228 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
             tap.run();
             return true;
         });
+    }
+
+    private static void choice(SubMenu m, String name, boolean on, Runnable tap) {
+        m.add(0, 0, 0, name).setCheckable(true).setChecked(on).setOnMenuItemClickListener(i -> {
+            tap.run();
+            return true;
+        });
+    }
+
+    private void askPower(String what, int code) {
+        dialog().setMessage(name + " " + what + " mı? Kaydedilmemiş işler kaybolur.").setNegativeButton("Vazgeç", null)
+                .setPositiveButton("Evet", (d, w) -> Core.power(session, code)).show();
+    }
+
+    // ---- Ses ----
+
+    private void toggleSound() {
+        sound = !sound;
+        Core.sound(session, sound);
+        if (sound) speaker = new Speaker(session);
+        else stopSound();
+    }
+
+    private void stopSound() {
+        if (speaker != null) speaker.on = false;
+        speaker = null;
+    }
+
+    /** Gelen sesi çalar. */
+    private static final class Speaker extends Thread {
+        volatile boolean on = true;
+        private final long session;
+
+        Speaker(long session) {
+            this.session = session;
+            start();
+        }
+
+        @Override
+        public void run() {
+            int rate = 48000;
+            android.media.AudioFormat f = new android.media.AudioFormat.Builder().setSampleRate(rate)
+                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_STEREO).build();
+            int min = android.media.AudioTrack.getMinBufferSize(rate, f.getChannelMask(), f.getEncoding());
+            android.media.AudioTrack t = new android.media.AudioTrack.Builder().setAudioFormat(f)
+                    .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA).build())
+                    .setBufferSizeInBytes(Math.max(min, rate / 5 * 4)).build();
+            try {
+                short[] pcm = new short[rate / 25 * 2];
+                t.play();
+                while (on) {
+                    int n = Core.pcm(session, pcm);
+                    if (n > 0) t.write(pcm, 0, n);
+                    else sleep(8);
+                }
+            } catch (InterruptedException e) {
+                interrupt();
+            } finally {
+                t.release();
+            }
+        }
+    }
+
+    // ---- Sohbet ----
+
+    private void openChat() {
+        LinearLayout col = ui.column();
+        chatLines = ui.column();
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(chatLines);
+        col.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        LinearLayout row = ui.row();
+        android.widget.EditText text = ui.input("Mesaj yazın", "", false);
+        row.addView(text, ui.rest());
+        Runnable send = () -> {
+            if (text.length() > 0) Core.chat(session, text.getText().toString());
+            text.setText("");
+        };
+        text.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        text.setOnEditorActionListener((v, id, e) -> {
+            send.run();
+            return true;
+        });
+        row.addView(ui.iconButton(Ui.SEND, "Gönder", ui.accentText, send));
+        col.addView(row, ui.wide(10));
+        sheet("Sohbet: " + name, col, () -> chatLines = null);
+        showChat();
+    }
+
+    private void showChat() {
+        if (chatLines == null) return;
+        chatSeen = chat.length();
+        chatLines.removeAllViews();
+        for (int i = 0; i < chat.length(); i++) {
+            JSONArray l = chat.optJSONArray(i);
+            boolean mine = l.optBoolean(0);
+            TextView t = ui.label(l.optString(1), 15, mine ? Color.WHITE : ui.text, false);
+            t.setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9));
+            t.setBackground(ui.box(mine ? ui.accent : 0xff252b37, 12, 0));
+            t.setTextIsSelectable(true);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            p.gravity = mine ? Gravity.END : Gravity.START;
+            p.topMargin = ui.dp(6);
+            p.setMarginStart(ui.dp(mine ? 40 : 0));
+            p.setMarginEnd(ui.dp(mine ? 0 : 40));
+            chatLines.addView(t, p);
+        }
+        View s = (View) chatLines.getParent();
+        s.post(() -> s.scrollTo(0, chatLines == null ? 0 : chatLines.getHeight()));
+    }
+
+    /** Ekranın çoğunu kaplayan pencere. */
+    private void sheet(String title, View body, Runnable closed) {
+        FrameLayout f = new FrameLayout(this);
+        f.setPadding(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(4));
+        f.addView(body, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                getResources().getDisplayMetrics().heightPixels * 55 / 100));
+        AlertDialog d = dialog().setTitle(title).setView(f).setPositiveButton("Kapat", null)
+                .setOnDismissListener(x -> closed.run()).create();
+        d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        d.show();
+    }
+
+    // ---- Karşı bilgisayarın dosyaları ----
+
+    private void openFiles() {
+        LinearLayout col = ui.column();
+        LinearLayout head = ui.row();
+        head.addView(ui.iconButton(Ui.UP, "Üst klasör", ui.text, () -> {
+            if (parent != null) Core.list(session, parent);
+        }));
+        fileTitle = Ui.oneLine(ui.label("", 13, ui.muted, false));
+        fileTitle.setEllipsize(android.text.TextUtils.TruncateAt.START);
+        head.addView(fileTitle, ui.rest());
+        col.addView(head);
+        fileRows = ui.column();
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(fileRows);
+        col.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        sheet("Karşı bilgisayarın dosyaları", col, () -> fileRows = null);
+        Core.list(session, folder);
+    }
+
+    private void showFiles(JSONObject l) throws JSONException {
+        if (fileRows == null) return;
+        ((View) fileRows.getParent()).scrollTo(0, 0);
+        fileRows.removeAllViews();
+        String path = l.getString("path");
+        parent = l.isNull("parent") ? null : l.getString("parent");
+        if (!l.isNull("error")) {
+            folder = "";
+            fileRows.addView(ui.label(l.getString("error"), 14, ui.red, false), ui.wide(12));
+            return;
+        }
+        folder = path;
+        fileTitle.setText(path.isEmpty() ? "Başlangıç yerleri" : path);
+        JSONArray list = l.getJSONArray("entries");
+        if (list.length() == 0) fileRows.addView(ui.label("Klasör boş", 14, ui.muted, false), ui.wide(12));
+        // Telefonda binlerce satır işe yaramaz; en baştakiler gösterilir.
+        int max = 500;
+        for (int i = 0; i < Math.min(max, list.length()); i++) {
+            JSONObject e = list.getJSONObject(i);
+            boolean dir = e.getBoolean("dir");
+            String file = e.getString("path"), title = e.getString("name");
+            LinearLayout row = ui.row();
+            row.setMinimumHeight(ui.dp(48));
+            row.setBackground(ui.ripple(null, 10));
+            row.addView(ui.icon(dir ? Ui.FOLDER : Ui.PAGE, 21, dir ? ui.accentText : ui.muted),
+                    new LinearLayout.LayoutParams(ui.dp(40), ui.dp(48)));
+            row.addView(Ui.oneLine(ui.label(title, 15, ui.text, false)), ui.rest());
+            if (!dir) {
+                row.addView(ui.label(android.text.format.Formatter.formatShortFileSize(this, e.getLong("size")), 12, ui.muted, false));
+            }
+            Runnable get = () -> Core.get(session, file);
+            if (!path.isEmpty()) row.addView(ui.iconButton(Ui.DOWNLOAD, title + " indir", ui.muted, get));
+            ui.button(row, dir ? () -> Core.list(session, file) : () ->
+                    dialog().setMessage(title + " telefona indirilsin mi?").setNegativeButton("Vazgeç", null)
+                            .setPositiveButton("İndir", (d, w) -> get.run()).show());
+            fileRows.addView(row);
+        }
+        if (list.length() > max) {
+            fileRows.addView(ui.label("Yalnızca ilk " + max + " öğe gösteriliyor", 13, ui.muted, false), ui.wide(12));
+        }
+    }
+
+    private File inbox() {
+        return new File(getCacheDir(), "gelen");
+    }
+
+    /** İnen dosyayı İndirilenler > Riva Desk klasörüne taşır; alt klasörler korunur. */
+    private void keep(File f) {
+        new Thread(() -> {
+            String sub = inbox().toPath().relativize(f.toPath().getParent()).toString();
+            String text;
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.Downloads.DISPLAY_NAME, f.getName());
+                    v.put(MediaStore.Downloads.RELATIVE_PATH, "Download/Riva Desk/" + sub);
+                    Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    try (OutputStream out = u == null ? null : getContentResolver().openOutputStream(u)) {
+                        if (out == null) throw new IOException("yazılamadı");
+                        Files.copy(f.toPath(), out);
+                    }
+                    text = f.getName() + " İndirilenler > Riva Desk klasörüne kaydedildi";
+                } else {
+                    File dir = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), sub);
+                    dir.mkdirs();
+                    File to = new File(dir, f.getName());
+                    Files.copy(f.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    text = "Kaydedildi: " + to;
+                }
+            } catch (IOException | RuntimeException e) {
+                text = f.getName() + " kaydedilemedi: " + e.getMessage();
+            }
+            f.delete();
+            String t = text;
+            runOnUiThread(() -> toast(t));
+        }).start();
     }
 
     private AlertDialog.Builder dialog() {
@@ -371,8 +627,27 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
             }
             String line = s.isNull("latency") ? name : name + " · " + s.getLong("latency") + " ms";
             if (!s.isNull("upload")) line = s.getString("upload") + " %" + Math.round(s.getDouble("progress") * 100);
+            if (!s.isNull("download")) line = s.getString("download") + " %" + Math.round(s.getDouble("got") * 100);
             if (!line.contentEquals(info.getText())) info.setText(line);
         }
+        // Her bağlantıda karşı taraf varsayılanlarla başlar; seçimleri yükle.
+        if (active && !activeBefore && store.quality() != 1) Core.quality(session, store.quality());
+        activeBefore = active;
+        boolean was = modern;
+        modern = s.getBoolean("modern");
+        if (modern && !was) {
+            if (store.limit() != 0) Core.limit(session, store.limit());
+            if (sound) Core.sound(session, true);
+        }
+        chat = s.getJSONArray("chat");
+        if (chatLines != null) {
+            if (chat.length() != chatSeen) showChat();
+        } else if (chat.length() > chatSeen && !chat.getJSONArray(chat.length() - 1).getBoolean(0)) {
+            openChat();
+        }
+        if (!s.isNull("listing")) showFiles(s.getJSONObject("listing"));
+        JSONArray saved = s.getJSONArray("saved");
+        for (int i = 0; i < saved.length(); i++) keep(new File(saved.getString(i)));
         JSONArray notes = s.getJSONArray("notices");
         for (int i = 0; i < notes.length(); i++) toast(notes.getString(i));
         if (!s.isNull("clipboard")) {
@@ -506,6 +781,7 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
     protected void onDestroy() {
         super.onDestroy();
         if (session == 0) return;
+        stopSound();
         Core.stop(session);
         clean(outbox());
     }

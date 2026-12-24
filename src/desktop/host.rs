@@ -1,14 +1,15 @@
 //! Kontrol edilen taraf: bağlantı kabulü, onay, ekran gönderimi, girdi uygulama.
 use crate::capture::{FrameEncoder, Geometry, ScreenSource, Shot};
 use crate::crypto::{handshake_host, HostHandshake, SecureReader, SecureWriter};
-use crate::files::Incoming;
+use crate::files::{self, Incoming, Piece};
 use crate::input::InputSink;
 use crate::pace::Pacer;
 use crate::proto::*;
-use crate::{clip, p2p, relay};
+use crate::{clip, p2p, relay, sound};
 use iroh::Watcher;
 use anyhow::{bail, Context, Result};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -16,10 +17,45 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(from = "OldPerms")]
 pub struct Perms {
     pub input: bool,
     pub clipboard: bool,
     pub files: bool,
+    /// Klasörleri görme ve dosya alma.
+    pub browse: bool,
+    pub sound: bool,
+    /// Kilitleme, yeniden başlatma, kapatma.
+    pub power: bool,
+}
+
+impl Perms {
+    pub const ALL: Self = Self { input: true, clipboard: true, files: true, browse: true, sound: true, power: true };
+}
+
+/// 0.6 ve öncesinin ayarlarında yalnızca ilk üç izin vardı.
+#[derive(serde::Deserialize)]
+struct OldPerms {
+    input: bool,
+    clipboard: bool,
+    files: bool,
+    browse: Option<bool>,
+    sound: Option<bool>,
+    power: Option<bool>,
+}
+
+impl From<OldPerms> for Perms {
+    fn from(o: OldPerms) -> Self {
+        Self {
+            input: o.input,
+            clipboard: o.clipboard,
+            files: o.files,
+            // Fareyi ve klavyeyi vermiş olan bunların hepsini zaten vermiştir; vermeyene yeni kapı açılmaz.
+            browse: o.browse.unwrap_or(o.input && o.files),
+            sound: o.sound.unwrap_or(o.input),
+            power: o.power.unwrap_or(o.input),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,12 +103,17 @@ pub struct HostState {
     pub request: Option<Request>,
     pub active: Option<Active>,
     pub log: Vec<LogEntry>,
+    /// Süren oturumun sohbeti: benden mi, metin.
+    pub chat: Vec<(bool, String)>,
+    /// Karşı taraf sohbeti destekliyorsa ona giden yol.
+    talk: Option<mpsc::UnboundedSender<ToViewer>>,
     resume: Option<Resume>,
     failures: u32,
     locked_until: Option<Instant>,
 }
 
 type ScreenFactory = Box<dyn Fn() -> Result<Box<dyn ScreenSource>> + Send + Sync>;
+type SoundSource = Box<dyn Fn(&AtomicBool, Box<dyn FnMut(&[i16]) + Send>) -> Result<()> + Send + Sync>;
 type InputFactory = Box<dyn Fn() -> Result<Box<dyn InputSink>> + Send + Sync>;
 
 pub struct Host {
@@ -90,6 +131,9 @@ pub struct Host {
     replace: Notify,
     screen: ScreenFactory,
     input: InputFactory,
+    /// Testlerde değiştirilebilir: ses kaynağı ve kapatma, kilitleme.
+    pub sound: SoundSource,
+    pub power: Box<dyn Fn(Power) -> Result<()> + Send + Sync>,
 }
 
 pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -104,13 +148,15 @@ impl Host {
         Self {
             state: Mutex::new(HostState {
                 password,
-                perms: Perms { input: true, clipboard: true, files: true },
+                perms: Perms::ALL,
                 auto_accept,
                 relay: RelayStatus::Off,
                 direct: Ok(()),
                 request: None,
                 active: None,
                 log: vec![],
+                chat: vec![],
+                talk: None,
                 resume: None,
                 failures: 0,
                 locked_until: None,
@@ -128,6 +174,8 @@ impl Host {
             replace: Notify::new(),
             screen: Box::new(crate::capture::open),
             input: Box::new(crate::input::open),
+            sound: Box::new(|stop, out| sound::capture(stop, out)),
+            power: Box::new(crate::platform::power),
         }
     }
 
@@ -152,6 +200,22 @@ impl Host {
                 s.log.remove(0);
             }
         });
+    }
+
+    /// Bağlı kişiye yazar; karşı taraf sohbeti desteklemiyorsa `false`.
+    pub fn say(&self, text: &str) -> bool {
+        let text: String = text.trim().chars().take(MAX_CHAT / 4).collect();
+        self.update(|s| {
+            let sent = s.talk.as_ref().is_some_and(|t| t.send(ToViewer::Chat(text.clone())).is_ok());
+            if sent {
+                s.chat.push((true, text));
+            }
+            sent
+        })
+    }
+
+    pub fn can_chat(&self) -> bool {
+        self.state.lock().unwrap().talk.is_some()
     }
 
     /// Oturumu bu bilgisayardan bitirir; karşı taraf ancak yeni onayla dönebilir.
@@ -396,7 +460,7 @@ impl Host {
         let ToHost::Hello { name, version, resume } = hello else { bail!("beklenmeyen mesaj") };
         let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
 
-        let reject = if !(MIN_VERSION..=VERSION).contains(&version) {
+        let reject = if version < MIN_VERSION {
             Some("Sürümler uyumsuz, iki tarafı da güncelleyin")
         } else {
             self.approve(&name, address, resume).await.err()
@@ -414,6 +478,7 @@ impl Host {
         let result = self.clone().stream(r, w, version >= 3).await;
         self.update(|s| {
             s.active = None;
+            s.talk = None;
             if let Some(r) = &mut s.resume {
                 r.until = Some(Instant::now() + RESUME_WINDOW);
             }
@@ -507,7 +572,10 @@ impl Host {
         let monitors = info_rx.await.context("yakalama başlamadı")??;
         let _awake = crate::platform::KeepAwake::new();
         let resume = rand::random();
-        self.update(|s| s.resume = Some(Resume { token: resume, until: None }));
+        self.update(|s| {
+            s.resume = Some(Resume { token: resume, until: None });
+            s.chat.clear();
+        });
         w.send(&ToViewer::Accepted(HostInfo {
             resume,
             name: self.name.clone(),
@@ -527,14 +595,44 @@ impl Host {
             }
         });
 
+        // Hat yetişemezse ses birikmez, atılır.
+        let (sound_tx, mut sound_rx) = mpsc::channel::<ToViewer>(12);
+        let mut tap: Option<StopTap> = None;
+        // Dosyalar en son sırada: görüntü ve girdi beklemez.
+        let (file_tx, mut file_rx) = mpsc::channel::<ToViewer>(2);
+        let (get_tx, mut get_rx) = mpsc::unbounded_channel::<(String, u32)>();
+        let cancelled = AtomicU32::new(0);
+        let getter = async {
+            while let Some((path, turn)) = get_rx.recv().await {
+                let wrap = |p| match p {
+                    Piece::Begin { name, size } => ToViewer::FileBegin { name, size },
+                    Piece::Chunk(d) => ToViewer::FileChunk(d),
+                    Piece::End => ToViewer::FileEnd,
+                };
+                let stop =
+                    || cancelled.load(Ordering::Relaxed) != turn || !self.state.lock().unwrap().perms.browse;
+                let end = match files::send_tree(Path::new(&path), &file_tx, wrap, stop, |_, _| {}).await {
+                    Ok(true) => {
+                        self.log(true, format!("Dosya verildi: {path}"));
+                        None
+                    }
+                    Ok(false) => Some("aktarım iptal edildi".into()),
+                    Err(e) => Some(format!("{e:#}")),
+                };
+                let _ = file_tx.send(ToViewer::GetDone(end)).await;
+            }
+        };
+
         let writer = async {
             let mut ping = tokio::time::interval(PING_EVERY);
             loop {
                 let msg = tokio::select! {
                     biased;
                     Some(m) = ctl_rx.recv() => m,
+                    Some(m) = sound_rx.recv() => m,
                     _ = ping.tick() => ToViewer::Ping,
                     m = frame_rx.recv() => m.context("ekran yakalama durdu")?,
+                    Some(m) = file_rx.recv() => m,
                 };
                 tokio::time::timeout(DEAD_AFTER, w.send(&msg))
                     .await
@@ -551,7 +649,62 @@ impl Host {
                     .await
                     .context("bağlantı yanıt vermiyor")??;
                 let perms = self.state.lock().unwrap().perms;
+                let deny = |what: &str| {
+                    let _ = ctl_tx.send(ToViewer::Notice(format!("Karşı taraf buna izin vermiyor: {what}")));
+                };
                 match msg {
+                    ToHost::Ping(t) if hello_level(t).is_some() => {
+                        let _ = ctl_tx.send(ToViewer::Features(Features { version: LEVEL, mac: mac() }));
+                        self.update(|s| s.talk = Some(ctl_tx.clone()));
+                    }
+                    ToHost::Limit(n) => shared.with(|s| s.limit = Some(n as u32)),
+                    ToHost::Chat(t) => {
+                        let t: String = t.chars().take(MAX_CHAT).collect();
+                        self.update(|s| {
+                            s.chat.push((false, t));
+                            if s.chat.len() > 500 {
+                                s.chat.remove(0);
+                            }
+                        });
+                    }
+                    ToHost::Sound(false) => tap = None,
+                    ToHost::Sound(true) if !perms.sound => deny("ses"),
+                    ToHost::Sound(true) => {
+                        let stop = StopTap::default();
+                        self.clone().start_sound(stop.0.clone(), sound_tx.clone(), ctl_tx.clone());
+                        tap = Some(stop);
+                    }
+                    ToHost::Power(p) if perms.power => {
+                        let what = match p {
+                            Power::Lock => "kilitleme",
+                            Power::Restart => "yeniden başlatma",
+                            Power::ShutDown => "kapatma",
+                        };
+                        self.log(true, format!("Uzaktan {what} istendi"));
+                        if let Err(e) = (self.power)(p) {
+                            let _ = ctl_tx.send(ToViewer::Notice(format!("Bilgisayar {what} yapamadı: {e:#}")));
+                        }
+                    }
+                    ToHost::Power(_) => deny("kilitleme ve kapatma"),
+                    ToHost::List(path) if perms.browse => {
+                        let ctl = ctl_tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let _ = ctl.send(ToViewer::Listing(files::list(&path, files::places)));
+                        });
+                    }
+                    ToHost::List(path) => {
+                        let error = Some("Karşı taraf dosyalarını göstermeye izin vermiyor".into());
+                        let _ = ctl_tx.send(ToViewer::Listing(Listing { path, error, ..Default::default() }));
+                    }
+                    ToHost::Get(path) if perms.browse => {
+                        let _ = get_tx.send((path, cancelled.load(Ordering::Relaxed)));
+                    }
+                    ToHost::Get(_) => deny("dosya alma"),
+                    ToHost::GetCancel => {
+                        cancelled.fetch_add(1, Ordering::Relaxed);
+                    }
+                    ToHost::PutCancel => file = None,
+                    ToHost::Put { ref dir, .. } if !dir.is_empty() && !perms.browse => deny("klasör seçme"),
                     ToHost::Ping(t) => {
                         let _ = ctl_tx.send(ToViewer::Pong(t));
                     }
@@ -573,7 +726,10 @@ impl Host {
                         let _ = clip_tx.send(t);
                     }
                     ToHost::Input(_) | ToHost::Clipboard(_) => {}
-                    m @ (ToHost::FileBegin { .. } | ToHost::FileChunk(_) | ToHost::FileEnd) => {
+                    m @ (ToHost::FileBegin { .. }
+                    | ToHost::Put { .. }
+                    | ToHost::FileChunk(_)
+                    | ToHost::FileEnd) => {
                         if let Some(note) = self.file_msg(&mut file, m, perms.files) {
                             self.log(true, note.clone());
                             let _ = ctl_tx.send(ToViewer::Notice(note));
@@ -585,6 +741,7 @@ impl Host {
         let result: Result<()> = tokio::select! {
             r = writer => r,
             r = reader => r,
+            _ = getter => Ok(()),
             // Çerçeve yarım kalmasın diye veda mesajını yazıcı gönderir.
             _ = async {
                 self.kick.notified().await;
@@ -600,15 +757,20 @@ impl Host {
     fn file_msg(&self, file: &mut Option<Incoming>, m: ToHost, allowed: bool) -> Option<String> {
         if !allowed {
             *file = None;
-            return matches!(m, ToHost::FileBegin { .. })
+            return matches!(m, ToHost::FileBegin { .. } | ToHost::Put { .. })
                 .then(|| "Dosya aktarımına izin verilmiyor".into());
         }
+        let mut begin = |dir: &Path, name: &str, size| {
+            Incoming::begin(dir, name, size).map(|f| {
+                *file = Some(f);
+                None
+            })
+        };
         let r = match m {
-            ToHost::FileBegin { name, size } => {
-                Incoming::begin(&self.download_dir, &name, size).map(|f| {
-                    *file = Some(f);
-                    None
-                })
+            ToHost::FileBegin { name, size } => begin(&self.download_dir, &name, size),
+            ToHost::Put { dir, name, size } => {
+                let dir = if dir.is_empty() { self.download_dir.clone() } else { dir.into() };
+                begin(&dir, &name, size)
             }
             // Hata olduysa geri kalan parçalar sessizce atlanır.
             ToHost::FileChunk(d) => match file {
@@ -624,6 +786,29 @@ impl Host {
             *file = None;
             Some(format!("Dosya alınamadı: {e:#}"))
         })
+    }
+
+    fn start_sound(
+        self: Arc<Self>,
+        stop: Arc<AtomicBool>,
+        out: mpsc::Sender<ToViewer>,
+        ctl: mpsc::UnboundedSender<ToViewer>,
+    ) {
+        std::thread::spawn(move || {
+            let mut enc = sound::Encoder::default();
+            let me = self.clone();
+            let mut quiet = 0;
+            let block = move |pcm: &[i16]| {
+                // Sessizlikte hat boş kalsın; kısa boşluklarda akış sürsün.
+                quiet = if pcm.iter().all(|s| s.unsigned_abs() < 4) { quiet + 1 } else { 0 };
+                if quiet < 25 && me.state.lock().unwrap().perms.sound {
+                    let _ = out.try_send(ToViewer::Sound(enc.encode(pcm)));
+                }
+            };
+            if let Err(e) = (self.sound)(&stop, Box::new(block)) {
+                let _ = ctl.send(ToViewer::Notice(format!("Ses paylaşılamıyor: {e:#}")));
+            }
+        });
     }
 
     fn capture_thread(
@@ -771,6 +956,9 @@ fn encode_loop(shared: &StreamShared, video: bool, out: mpsc::Sender<ToViewer>) 
             if let Some(q) = s.quality.take() {
                 enc.set_quality(q);
             }
+            if let Some(n) = s.limit.take() {
+                enc.set_limit(n);
+            }
             s.want = true;
             s.spare = std::mem::take(&mut enc.spare);
             shared.cond.notify_all();
@@ -831,6 +1019,8 @@ struct StreamInner {
     moved: bool,
     monitor: usize,
     quality: Option<Quality>,
+    /// Yeni istenen çözünürlük sınırı.
+    limit: Option<u32>,
     geometry: Geometry,
 }
 
@@ -846,6 +1036,21 @@ impl StreamShared {
         self.cond.notify_all();
         r
     }
+}
+
+/// Bırakılınca ses yakalama durur.
+#[derive(Default)]
+struct StopTap(Arc<AtomicBool>);
+impl Drop for StopTap {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// İnternete çıkan ağ kartının adresi.
+fn mac() -> Option<[u8; 6]> {
+    let m = netdev::get_default_interface().ok()?.mac_addr?.octets();
+    (m != [0; 6]).then_some(m)
 }
 
 struct StopOnDrop(Arc<StreamShared>);

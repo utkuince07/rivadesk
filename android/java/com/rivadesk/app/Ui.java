@@ -23,7 +23,8 @@ final class Ui {
     static final char COPY = '\ue1ca', CLOSE = '\ue4f6', ARROW = '\ue06c', KEYBOARD = '\ue2d8', FILE = '\ue61e',
             SETTINGS = '\ue272', TRASH = '\ue4a6', PENCIL = '\ue3b4', DOTS = '\ue208', TAP = '\uec90',
             CURSOR = '\ue7c8', MONITOR = '\ue32e', WINDOWS = '\ue692', LINUX = '\ueb02', APPLE = '\ue516',
-            CARET = '\ue136', EYE = '\ue220', EYE_OFF = '\ue224', COMMAND = '\ue1c4';
+            CARET = '\ue136', EYE = '\ue220', EYE_OFF = '\ue224', COMMAND = '\ue1c4',
+            SEND = '\ue398', UP = '\ue08e', FOLDER = '\ue24a', PAGE = '\ue230', DOWNLOAD = '\ue20c';
 
     private static Typeface regular, semi, icons;
     final Context c;

@@ -139,6 +139,27 @@ impl ScreenSource for RealScreen {
     }
 }
 
+/// `limit` kısa kenarı aşan ekranın gönderilecek boyutu; aşmıyorsa `None`. Boyutlar çifttir.
+fn shrunk(w: u32, h: u32, limit: u32) -> Option<(u32, u32)> {
+    let short = w.min(h);
+    if limit == 0 || short <= limit {
+        return None;
+    }
+    let f = |n: u32| ((n as u64 * limit as u64 + short as u64) / (2 * short as u64) * 2).max(2) as u32;
+    Some((f(w), f(h)))
+}
+
+fn resize(s: &Shot, w: u32, h: u32) -> Result<Vec<u8>> {
+    use fast_image_resize::{images, FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+    anyhow::ensure!(s.px.len() == s.w as usize * s.h as usize * 4, "geçersiz kare");
+    let from = images::ImageRef::new(s.w, s.h, &s.px, PixelType::U8x4)?;
+    let mut to = images::Image::new(w, h, PixelType::U8x4);
+    // Küçültmede her kaynak piksel hesaba katılır: ince yazılar kaybolmaz.
+    let opt = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear)).use_alpha(false);
+    Resizer::new().resize(&from, &mut to, &opt)?;
+    Ok(to.into_vec())
+}
+
 const TILE: usize = 64;
 /// Tek JPEG'in en çok kaç karo genişliğinde/yüksekliğinde olacağı.
 const MAX_TILES: usize = 8;
@@ -167,6 +188,12 @@ pub struct FrameEncoder {
     /// Değişmese de tamamı gönderilecek.
     resend: bool,
     quality: Quality,
+    /// Kısa kenarın en çok kaç piksel gönderileceği; 0: sınırsız.
+    limit: u32,
+    /// Küçültme açıkken ekranın özgün son karesi: sınır değişince yeniden ölçeklenir.
+    raw: Option<Shot>,
+    /// Sınır değişti; ekran aynı olsa da bu kare kodlanacak.
+    again: Option<Shot>,
     /// Artık kullanılmayan kare belleği.
     pub spare: Vec<u8>,
 }
@@ -191,6 +218,9 @@ impl FrameEncoder {
             video_ok: video,
             resend: false,
             quality,
+            limit: 0,
+            raw: None,
+            again: None,
             spare: vec![],
         }
     }
@@ -206,11 +236,41 @@ impl FrameEncoder {
         self.reset();
     }
 
+    pub fn set_limit(&mut self, limit: u32) {
+        if limit == self.limit {
+            return;
+        }
+        self.limit = limit;
+        self.again = self.raw.take().or_else(|| {
+            let px = std::mem::take(&mut self.prev);
+            let (w, h) = (self.w as u32, self.h as u32);
+            (self.prev, self.w, self.h) = (vec![], 0, 0);
+            (w > 0).then_some(Shot { w, h, px, bgra: self.bgra, geometry: Geometry::default() })
+        });
+    }
+
     /// Gönderilecek mesajlar; değişiklik yoksa boş. `shot`: `None` ise ekran aynı.
     /// `kbps`: hattın şu an taşıdığı hız.
     pub fn encode(&mut self, shot: Option<Shot>, kbps: u32) -> Result<Vec<ToViewer>> {
         let now = Instant::now();
         let mut out = vec![];
+        let again = self.again.take();
+        let mut unused = None;
+        let shot = match shot.or(again) {
+            Some(full) => match shrunk(full.w, full.h, self.limit) {
+                Some((w, h)) => {
+                    let px = resize(&full, w, h)?;
+                    let small = Shot { w, h, px, ..full };
+                    unused = self.raw.replace(full);
+                    Some(small)
+                }
+                None => {
+                    self.raw = None;
+                    Some(full)
+                }
+            },
+            None => None,
+        };
         let dirty = match shot {
             Some(shot) => {
                 let (w, h) = (shot.w as usize, shot.h as usize);
@@ -230,7 +290,8 @@ impl FrameEncoder {
                 } else {
                     diff(&old, &self.prev, w, h)
                 };
-                self.spare = old;
+                // Ekran belleği özgün boyuttadır; küçültme açıkken onun eskisi geri verilir.
+                self.spare = unused.map_or(old, |s| s.px);
                 dirty
             }
             None => vec![false; self.blurry.len()],
@@ -442,6 +503,33 @@ mod tests {
         // Kalite değişince ekran aynı olsa da tamamı gider.
         e.set_quality(Quality::Fast);
         assert_eq!(area(&e.encode(None, 8000).unwrap()), 1000 * 700);
+    }
+
+    #[test]
+    fn resolution_limit_scales_and_returns() {
+        assert_eq!(shrunk(1920, 1080, 720), Some((1280, 720)));
+        assert_eq!(shrunk(1080, 1920, 480), Some((480, 854)));
+        assert_eq!(shrunk(1366, 768, 480), Some((854, 480)));
+        assert_eq!((shrunk(1920, 1080, 1080), shrunk(1280, 720, 1440), shrunk(99, 9, 0)), (None, None, None));
+
+        let size = |m: &[ToViewer]| match m[0] {
+            ToViewer::Resize { w, h } => (w, h),
+            _ => panic!("yeni boyut bildirilmedi"),
+        };
+        let mut e = FrameEncoder::new(Quality::Balanced, false);
+        assert_eq!(size(&e.encode(Some(shot(1600, 900)), 8000).unwrap()), (1600, 900));
+        // Ekran dururken de geçerli olur.
+        e.set_limit(480);
+        let m = e.encode(None, 8000).unwrap();
+        assert_eq!((size(&m), area(&m)), ((854, 480), 854 * 480));
+        let mut s = shot(1600, 900);
+        s.px[..1600 * 4 * 40].fill(0);
+        let changed = area(&e.encode(Some(s), 8000).unwrap());
+        assert!(changed > 0 && changed <= 854 * 64, "{changed}");
+        e.set_limit(720);
+        assert_eq!(size(&e.encode(None, 8000).unwrap()), (1280, 720));
+        e.set_limit(0);
+        assert_eq!(size(&e.encode(None, 8000).unwrap()), (1600, 900));
     }
 
     #[test]

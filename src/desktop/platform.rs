@@ -168,8 +168,12 @@ mod imp {
 "#
             );
         }
-        // Desktop Entry kuralı: önce tırnaklı dize, sonra genel kaçış; % alan kodudur.
-        let mut quoted = String::new();
+        format!("[Desktop Entry]\nType=Application\nName=Riva Desk\nIcon=rivadesk\nExec={}\n", quoted(exe))
+    }
+
+    /// Desktop Entry kuralı: önce tırnaklı dize, sonra genel kaçış; % alan kodudur.
+    pub fn quoted(exe: &str) -> String {
+        let mut quoted = String::from("\"");
         for c in exe.chars() {
             match c {
                 '"' | '`' | '$' => quoted.extend(['\\', '\\', c]),
@@ -178,11 +182,130 @@ mod imp {
                 c => quoted.push(c),
             }
         }
-        format!("[Desktop Entry]\nType=Application\nName=Riva Desk\nIcon=rivadesk\nExec=\"{quoted}\"\n")
+        quoted + "\""
     }
 }
 
 pub use imp::{attach_console, autostart, fatal, set_autostart};
+
+/// Komutlardan ilk başarılı olanda durur.
+fn any(commands: &[&[&str]]) -> anyhow::Result<()> {
+    for c in commands {
+        let mut p = std::process::Command::new(c[0]);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut p, 0x0800_0000);
+        p.args(&c[1..]).stdin(std::process::Stdio::null());
+        if p.status().is_ok_and(|s| s.success()) {
+            return Ok(());
+        }
+    }
+    anyhow::bail!("işletim sistemi izin vermedi")
+}
+
+/// Uzaktan istenen kilitleme, yeniden başlatma ve kapatma.
+pub fn power(p: crate::proto::Power) -> anyhow::Result<()> {
+    use crate::proto::Power::*;
+    if cfg!(windows) {
+        match p {
+            Lock => any(&[&["rundll32.exe", "user32.dll,LockWorkStation"]]),
+            Restart => any(&[&["shutdown", "/r", "/t", "3"]]),
+            ShutDown => any(&[&["shutdown", "/s", "/t", "3"]]),
+        }
+    } else if cfg!(target_os = "macos") {
+        let ask = |what| format!("tell application \"System Events\" to {what}");
+        match p {
+            Lock => any(&[&["pmset", "displaysleepnow"]]),
+            Restart => any(&[&["osascript", "-e", &ask("restart")]]),
+            ShutDown => any(&[&["osascript", "-e", &ask("shut down")]]),
+        }
+    } else {
+        match p {
+            Lock => any(&[&["loginctl", "lock-session"], &["xdg-screensaver", "lock"]]),
+            Restart => any(&[&["systemctl", "reboot"], &["loginctl", "reboot"]]),
+            ShutDown => any(&[&["systemctl", "poweroff"], &["loginctl", "poweroff"]]),
+        }
+    }
+}
+
+/// Yerel ağdaki kapalı ya da uyuyan bilgisayarı uyandırma paketi (Wake-on-LAN).
+pub fn wake(mac: [u8; 6]) -> std::io::Result<()> {
+    let mut packet = vec![0xff; 6];
+    (0..16).for_each(|_| packet.extend(mac));
+    let s = std::net::UdpSocket::bind("0.0.0.0:0")?;
+    s.set_broadcast(true)?;
+    for port in [9, 7] {
+        s.send_to(&packet, ("255.255.255.255", port))?;
+    }
+    Ok(())
+}
+
+/// Klasörü ya da adresi sistemin kendi programıyla açar.
+pub fn open(what: &std::ffi::OsStr) {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let mut c = std::process::Command::new(program);
+    // AppImage'ın kendi ortamı başka programlara geçmesin.
+    c.arg(what).env_remove("APPIMAGE").env_remove("APPDIR").stdin(std::process::Stdio::null());
+    match c.spawn() {
+        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+        Err(e) => eprintln!("{program}: {e}"),
+    }
+}
+
+/// Tek dosyalık Linux sürümü kendini uygulama menüsüne ekler ya da çıkarır. Kurulu değilse `None`.
+#[cfg(target_os = "linux")]
+pub fn app_menu(on: bool) -> Option<()> {
+    let exe = std::env::var("APPIMAGE").ok()?;
+    let data = dirs::data_dir()?;
+    let entry = data.join("applications/rivadesk.desktop");
+    let icon = data.join("icons/hicolor/256x256/apps/rivadesk.png");
+    let r = if on {
+        let text = include_str!("../../paket/linux/rivadesk.desktop");
+        let text = text.replace("Exec=rivadesk\n", &format!("Exec={}\n", imp::quoted(&exe)));
+        // Dosya başka klasöre taşındıysa ya da sürüm değiştiyse yenilenir.
+        if std::fs::read_to_string(&entry).is_ok_and(|t| t == text) && icon.exists() {
+            return Some(());
+        }
+        let write = |p: &std::path::Path, d: &[u8]| {
+            std::fs::create_dir_all(p.parent().expect("üst klasörü var")).and_then(|_| std::fs::write(p, d))
+        };
+        write(&icon, include_bytes!("../../assets/icons/256.png")).and_then(|_| write(&entry, text.as_bytes()))
+    } else {
+        std::fs::remove_file(&entry).and_then(|_| std::fs::remove_file(&icon))
+    };
+    if let Err(e) = r {
+        eprintln!("uygulama menüsü: {e}");
+    }
+    Some(())
+}
+
+/// Sistem bildirimi. Gösterilemezse sorun değildir: aynı bilgi pencerede de vardır.
+pub fn notify(title: &str, text: &str) {
+    let (title, text) = (title.to_string(), text.to_string());
+    std::thread::spawn(move || {
+        #[cfg(target_os = "macos")]
+        let r = {
+            let q = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+            any(&[&["osascript", "-e", &format!("display notification \"{}\" with title \"{}\"", q(&text), q(&title))]])
+        };
+        #[cfg(not(target_os = "macos"))]
+        let r = notify_rust::Notification::new()
+            .appname("Riva Desk")
+            .summary(&title)
+            .body(&text)
+            .icon("rivadesk")
+            .show()
+            .map(|_| ());
+        if let Err(e) = r {
+            eprintln!("bildirim gösterilemedi: {e}");
+        }
+    });
+}
 
 /// Bu bilgisayarın paylaşılabilmesi için eksik olan işletim sistemi izni.
 pub struct Missing {

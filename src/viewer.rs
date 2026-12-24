@@ -1,13 +1,15 @@
 //! Bağlanan taraf: oturumun ağ kısmı. Çizim `gui` içindedir.
 use crate::crypto::handshake_viewer;
 use crate::proto::*;
-use crate::{clip, p2p, relay, video::Decoder};
+use crate::files::{send_tree, Incoming, Piece};
+use crate::{clip, p2p, relay, sound, video::Decoder};
 use anyhow::{bail, ensure, Context, Result};
 use rayon::prelude::*;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 
@@ -37,7 +39,41 @@ pub struct ViewState {
     pub bytes: u64,
     /// Gönderilmekte olan dosya: ad ve oran.
     pub upload: Option<(String, f32)>,
+    /// Alınmakta olan dosya: ad, gelen ve toplam bayt.
+    pub download: Option<(String, u64, u64)>,
+    /// İnmesi biten dosyalar; arayüz alıp gösterir.
+    pub saved: Vec<PathBuf>,
     pub latency: Option<Duration>,
+    /// Karşı taraf 0.7 ve sonrasıysa.
+    pub features: Option<Features>,
+    /// Sohbet: benden mi, metin.
+    pub chat: Vec<(bool, String)>,
+    /// En son istenen klasörün içeriği.
+    pub listing: Option<Listing>,
+    /// Çalınmayı bekleyen ses (yalnızca Android; masaüstünde doğrudan çalınır).
+    pub sound: Vec<i16>,
+}
+
+struct Upload {
+    path: PathBuf,
+    /// Karşı taraftaki klasör; boşsa İndirilenler.
+    to: String,
+    /// Seçildiği andaki iptal sayacı: sonra iptal edildiyse gönderilmez.
+    turn: u32,
+}
+
+/// Dosya gönderme kuyruğu.
+#[derive(Clone)]
+pub struct Uploader {
+    tx: mpsc::UnboundedSender<Upload>,
+    cancelled: Arc<AtomicU32>,
+}
+
+impl Uploader {
+    pub fn send(&self, path: PathBuf, to: &str) {
+        let turn = self.cancelled.load(Ordering::Relaxed);
+        let _ = self.tx.send(Upload { path, to: to.into(), turn });
+    }
 }
 
 /// Yeniden denemenin anlamsız olduğu hata.
@@ -55,7 +91,7 @@ pub struct Session {
     pub address: String,
     pub state: Arc<Mutex<ViewState>>,
     tx: mpsc::UnboundedSender<ToHost>,
-    files: mpsc::UnboundedSender<PathBuf>,
+    pub files: Uploader,
 }
 
 impl Session {
@@ -63,12 +99,18 @@ impl Session {
         let _ = self.tx.send(m);
     }
 
-    pub fn file_sender(&self) -> mpsc::UnboundedSender<PathBuf> {
-        self.files.clone()
+    pub fn chat(&self, text: &str) {
+        let text: String = text.trim().chars().take(MAX_CHAT / 4).collect();
+        if !text.is_empty() {
+            self.state.lock().unwrap().chat.push((true, text.clone()));
+            self.send(ToHost::Chat(text));
+        }
     }
 
-    pub fn send_file(&self, p: PathBuf) {
-        let _ = self.files.send(p);
+    /// Süren ve bekleyen bütün dosya aktarımlarını iki yönde de bırakır.
+    pub fn cancel_files(&self) {
+        self.files.cancelled.fetch_add(1, Ordering::Relaxed);
+        self.send(ToHost::GetCancel);
     }
 
     pub fn start(
@@ -77,6 +119,7 @@ impl Session {
         password: String,
         relay: String,
         name: String,
+        downloads: PathBuf,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let state = Arc::new(Mutex::new(ViewState {
@@ -86,11 +129,19 @@ impl Session {
             notices: vec![],
             bytes: 0,
             upload: None,
+            download: None,
+            saved: vec![],
             latency: None,
+            features: None,
+            chat: vec![],
+            listing: None,
+            sound: vec![],
         }));
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let (files, mut files_rx) = mpsc::unbounded_channel();
-        let net = Net { name, state: state.clone(), wake: Arc::new(wake) };
+        let (files_tx, mut files_rx) = mpsc::unbounded_channel();
+        let cancelled = Arc::new(AtomicU32::new(0));
+        let net = Net { name, state: state.clone(), wake: Arc::new(wake), downloads, cancelled: cancelled.clone() };
+        let files = Uploader { tx: files_tx, cancelled };
         let addr = address.clone();
         rt.spawn(async move {
             let mut resume = None;
@@ -109,7 +160,10 @@ impl Session {
                     s.status = Status::Reconnecting(attempt, e.to_string());
                     s.updates.clear();
                     s.upload = None;
+                    s.download = None;
                     s.latency = None;
+                    // Karşı taraf bu arada güncellenmiş olabilir: her bağlantıda yeniden duyurur.
+                    s.features = None;
                 });
                 let wait = Duration::from_secs((1 << (attempt - 1).min(3)).min(8));
                 tokio::select! {
@@ -132,6 +186,8 @@ struct Net {
     name: String,
     state: Arc<Mutex<ViewState>>,
     wake: Arc<dyn Fn() + Send + Sync>,
+    downloads: PathBuf,
+    cancelled: Arc<AtomicU32>,
 }
 
 impl Net {
@@ -146,7 +202,7 @@ impl Net {
         password: &str,
         relay_addr: &str,
         rx: &mut mpsc::UnboundedReceiver<ToHost>,
-        files: &mut mpsc::UnboundedReceiver<PathBuf>,
+        files: &mut mpsc::UnboundedReceiver<Upload>,
         resume: &mut Option<[u8; 16]>,
     ) -> Result<()> {
         let mut route = None;
@@ -197,6 +253,7 @@ impl Net {
             ToViewer::Rejected(why) => bail!(Fatal(why)),
             _ => bail!("beklenmeyen mesaj"),
         }
+        w.send(&hello()).await?;
 
         // Dosya parçaları ayrı ve sınırlı bir kuyrukta: girdi hep önce gider.
         let (chunk_tx, mut chunk_rx) = mpsc::channel::<ToHost>(2);
@@ -205,12 +262,25 @@ impl Net {
             let _ = clip_tx.send(t);
         });
 
+        // Ses ilk parçayla açılır; kanal oturumla birlikte kapanır.
+        #[cfg(not(target_os = "android"))]
+        let speaker = {
+            let (tx, rx) = std::sync::mpsc::channel::<Vec<i16>>();
+            let me = self.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = sound::play(rx) {
+                    me.notice(format!("Ses çalınamıyor: {e:#}"));
+                }
+            });
+            tx
+        };
+
         // Doğrudan yol genellikle ilk saniyelerde bulunur; bulunamadıysa yavaşlığın nedenini söyle.
         let route_note = async {
             tokio::time::sleep(Duration::from_secs(8)).await;
             if route.is_some_and(|r| r.relayed()) {
                 let text = "Doğrudan bağlantı kurulamadı, ortak aktarıcı kullanılıyor. Görüntü yavaşsa kaliteyi Hızlı yapın.";
-                self.with(|s| s.notices.push((Instant::now(), text.into())));
+                self.notice(text.into());
             }
             std::future::pending::<Result<()>>().await
         };
@@ -229,6 +299,10 @@ impl Net {
                     Some(t) = clip_rx.recv() => ToHost::Clipboard(t),
                     Some(m) = chunk_rx.recv() => m,
                 };
+                // Eski sürüm tanımadığı mesajda bağlantıyı koparır.
+                if msg.modern() && self.state.lock().unwrap().features.is_none() {
+                    continue;
+                }
                 tokio::time::timeout(DEAD_AFTER, w.send(&msg))
                     .await
                     .context("Karşı taraf yanıt vermiyor")??;
@@ -238,6 +312,7 @@ impl Net {
             let mut size = (0u32, 0u32);
             let (mut pending, mut videos) = (vec![], vec![]);
             let mut decoder: Option<Decoder> = None;
+            let mut incoming: Option<Incoming> = None;
             loop {
                 let msg = tokio::time::timeout(DEAD_AFTER, r.recv())
                     .await
@@ -308,13 +383,64 @@ impl Net {
                     ToViewer::Clipboard(t) if t.len() <= MAX_CLIPBOARD => {
                         let _ = clipboard.send(t);
                     }
+                    // Eski sürüm duyuruyu sıradan ping sanıp geri yollar.
+                    ToViewer::Pong(t) if hello_level(t).is_some() => {}
                     ToViewer::Pong(t) => {
                         let now = epoch.elapsed().as_micros() as u64;
                         let rtt = Duration::from_micros(now.saturating_sub(t));
                         self.with(|s| s.latency = Some(rtt));
                     }
-                    ToViewer::Notice(t) => {
-                        self.with(|s| s.notices.push((Instant::now(), t)));
+                    ToViewer::Notice(t) => self.notice(t),
+                    ToViewer::Features(f) => self.with(|s| s.features = Some(f)),
+                    ToViewer::Chat(t) => {
+                        self.with(|s| s.chat.push((false, t.chars().take(MAX_CHAT).collect())))
+                    }
+                    ToViewer::Listing(l) => self.with(|s| s.listing = Some(l)),
+                    ToViewer::Sound(d) => {
+                        let pcm = sound::decode(&d)?;
+                        #[cfg(not(target_os = "android"))]
+                        let _ = speaker.send(pcm);
+                        #[cfg(target_os = "android")]
+                        self.with(|s| {
+                            // Uygulama arkadayken birikmesin: en çok yarım saniye.
+                            if s.sound.len() > sound::RATE as usize {
+                                s.sound.clear();
+                            }
+                            s.sound.extend(pcm);
+                        });
+                    }
+                    ToViewer::FileBegin { name, size } => {
+                        incoming = match Incoming::begin(&self.downloads, &name, size) {
+                            Ok(f) => Some(f),
+                            Err(e) => {
+                                self.notice(format!("{name} kaydedilemedi: {e:#}"));
+                                None
+                            }
+                        };
+                        self.with(|s| s.download = Some((name, 0, size)));
+                    }
+                    ToViewer::FileChunk(d) => {
+                        if let Some(Err(e)) = incoming.as_mut().map(|f| f.chunk(&d)) {
+                            incoming = None;
+                            self.notice(format!("Dosya kaydedilemedi: {e:#}"));
+                        }
+                        self.with(|s| {
+                            if let Some(f) = &mut s.download {
+                                f.1 += d.len() as u64;
+                            }
+                        });
+                    }
+                    ToViewer::FileEnd => match incoming.take().map(Incoming::finish) {
+                        Some(Ok(p)) => self.with(|s| s.saved.push(p)),
+                        Some(Err(e)) => self.notice(format!("Dosya kaydedilemedi: {e:#}")),
+                        None => {}
+                    },
+                    ToViewer::GetDone(error) => {
+                        incoming = None;
+                        self.with(|s| s.download = None);
+                        if let Some(e) = error {
+                            self.notice(format!("Dosya alınamadı: {e}"));
+                        }
                     }
                     ToViewer::Rejected(why) => bail!(Fatal(why)),
                     ToViewer::Ping | ToViewer::Accepted(_) | ToViewer::Clipboard(_) => {}
@@ -329,37 +455,41 @@ impl Net {
         }
     }
 
-    async fn uploads(&self, files: &mut mpsc::UnboundedReceiver<PathBuf>, tx: mpsc::Sender<ToHost>) {
-        while let Some(p) = files.recv().await {
-            if let Err(e) = self.upload(&p, &tx).await {
-                let text = format!("{} gönderilemedi: {e:#}", p.display());
-                self.with(|s| s.notices.push((Instant::now(), text)));
+    fn notice(&self, text: String) {
+        self.with(|s| s.notices.push((Instant::now(), text)));
+    }
+
+    async fn uploads(&self, files: &mut mpsc::UnboundedReceiver<Upload>, tx: mpsc::Sender<ToHost>) {
+        while let Some(u) = files.recv().await {
+            match self.upload(&u, &tx).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    let _ = tx.send(ToHost::PutCancel).await;
+                    self.notice("Aktarım iptal edildi".into());
+                }
+                Err(e) => self.notice(format!("{} gönderilemedi: {e:#}", u.path.display())),
             }
             self.with(|s| s.upload = None);
         }
     }
 
-    async fn upload(&self, p: &std::path::Path, tx: &mpsc::Sender<ToHost>) -> Result<()> {
-        let mut f = tokio::fs::File::open(p).await?;
-        let meta = f.metadata().await?;
-        ensure!(meta.is_file(), "yalnızca tek dosyalar gönderilebilir");
-        let name = p.file_name().context("ad yok")?.to_string_lossy().into_owned();
-        let size = meta.len();
-        tx.send(ToHost::FileBegin { name: name.clone(), size }).await?;
-        let mut done = 0;
-        loop {
-            let mut buf = Vec::with_capacity(FILE_CHUNK);
-            (&mut f).take(FILE_CHUNK as u64).read_to_end(&mut buf).await?;
-            if buf.is_empty() {
-                break;
-            }
-            done += buf.len() as u64;
-            tx.send(ToHost::FileChunk(buf)).await?;
-            let ratio = done as f32 / size.max(1) as f32;
-            self.with(|s| s.upload = Some((name.clone(), ratio)));
-        }
-        tx.send(ToHost::FileEnd).await?;
-        Ok(())
+    async fn upload(&self, u: &Upload, tx: &mpsc::Sender<ToHost>) -> Result<bool> {
+        let modern = self.state.lock().unwrap().features.is_some();
+        ensure!(
+            modern || tokio::fs::metadata(&u.path).await?.is_file(),
+            "klasör göndermek için karşı tarafın Riva Desk'i güncellemesi gerekiyor"
+        );
+        let wrap = |p| match p {
+            Piece::Begin { name, size } if modern => ToHost::Put { dir: u.to.clone(), name, size },
+            Piece::Begin { name, size } => ToHost::FileBegin { name, size },
+            Piece::Chunk(d) => ToHost::FileChunk(d),
+            Piece::End => ToHost::FileEnd,
+        };
+        let stop = || self.cancelled.load(Ordering::Relaxed) != u.turn;
+        send_tree(&u.path, tx, wrap, stop, |name, part| {
+            self.with(|s| s.upload = Some((name.into(), part)));
+        })
+        .await
     }
 }
 

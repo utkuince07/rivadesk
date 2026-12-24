@@ -46,7 +46,7 @@ mod hex32 {
 }
 
 /// Masaüstünde sistemin sertifikaları: kurum ağları ve virüs koruyucular kendi köklerini ekler.
-fn roots() -> CaTlsConfig {
+pub(crate) fn roots() -> CaTlsConfig {
     #[cfg(not(target_os = "android"))]
     if CaTlsConfig::system().client_config(default_provider()).is_ok() {
         return CaTlsConfig::system();
@@ -66,14 +66,16 @@ const RETRY: [Duration; 4] = [
     Duration::from_millis(4000),
 ];
 
+/// Sistemin sertifikalarını kullanan HTTPS istemcisi.
+pub(crate) fn web() -> Result<reqwest::ClientBuilder> {
+    Ok(reqwest::Client::builder().tls_backend_preconfigured(roots().client_config(default_provider())?))
+}
+
 async fn ask<T: serde::de::DeserializeOwned>(
     build: impl Fn(&reqwest::Client, String) -> reqwest::RequestBuilder,
 ) -> Result<T> {
     let request = async {
-        let http = reqwest::Client::builder()
-            .tls_backend_preconfigured(roots().client_config(default_provider())?)
-            .timeout(STEP)
-            .build()?;
+        let http = web()?.timeout(STEP).build()?;
         let mut waits = RETRY.iter();
         loop {
             let r = build(&http, directory()).send().await?;

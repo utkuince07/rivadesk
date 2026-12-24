@@ -46,6 +46,19 @@ final class Store {
     boolean direct() { return prefs.getBoolean("direct", false); }
     void direct(boolean v) { prefs.edit().putBoolean("direct", v).apply(); }
 
+    /** Son seçilen çözünürlük sınırı ve kalite; yeni oturumlar bununla açılır. */
+    int limit() { return prefs.getInt("limit", 0); }
+    void limit(int v) { prefs.edit().putInt("limit", v).apply(); }
+    int quality() { return prefs.getInt("quality", 1); }
+    void quality(int v) { prefs.edit().putInt("quality", v).apply(); }
+    boolean updates() { return prefs.getBoolean("updates", true); }
+    void updates(boolean v) { prefs.edit().putBoolean("updates", v).apply(); }
+    /** Bildirimi gösterilmiş son sürüm. */
+    String seenUpdate() { return prefs.getString("seenUpdate", ""); }
+    void seenUpdate(String v) { prefs.edit().putString("seenUpdate", v).apply(); }
+    boolean asked() { return prefs.getBoolean("asked", false); }
+    void asked(boolean v) { prefs.edit().putBoolean("asked", v).apply(); }
+
     void previews(boolean on) {
         prefs.edit().putBoolean("previews", on).apply();
         File[] files = on ? null : shots.listFiles();

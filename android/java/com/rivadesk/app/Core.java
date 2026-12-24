@@ -19,7 +19,7 @@ final class Core {
     static native String check(String address);
     /** Oturum başlatmadan önce, uygulama bağlamıyla çağrılır; yinelenmesi zararsızdır. */
     static native void init(android.content.Context app);
-    static native long start(String address, String password, String relay, String name);
+    static native long start(String address, String password, String relay, String name, String downloads);
     static native void stop(long id);
     static native String poll(long id);
     static native long draw(long id, Bitmap bitmap);
@@ -32,6 +32,22 @@ final class Core {
     static native void monitor(long id, int index);
     static native void file(long id, String path);
     static native void clipboard(String text);
+    // Bundan sonrakiler karşı taraf 0.7 ve sonrasıysa etkilidir.
+    static native void limit(long id, int pixels);
+    static native void sound(long id, boolean on);
+    /** Bekleyen sesi `out`a yazar (48 kHz, çift kanal), örnek sayısını döner. */
+    static native int pcm(long id, short[] out);
+    static native void chat(long id, String text);
+    static final int LOCK = 0, RESTART = 1, SHUT_DOWN = 2;
+    static native void power(long id, int what);
+    static native void list(long id, String path);
+    static native void get(long id, String path);
+    static native void cancel(long id);
+
+    /** Bekler. Yeni sürüm bilgisi (JSON), yoksa boş, hata olursa '!' ile başlayan metin. */
+    static native String update();
+    /** Bekler. Başarılıysa boş, değilse hata. */
+    static native String fetch(String pack, String to);
 
     private Core() {}
 }

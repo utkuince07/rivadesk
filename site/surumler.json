@@ -1,0 +1,16 @@
+[
+ {
+  "surum": "0.7.0",
+  "tarih": "2026-12-24",
+  "notlar": [
+   "Oturumda çözünürlük seçimi: 480p, 720p, 1080p, 1440p ya da özgün",
+   "Yeni sürüm çıkınca bildirim gelir, program kendini içeriden günceller",
+   "Dosya yöneticisi: karşı bilgisayardan dosya ve klasör alın, istediğiniz klasöre gönderin",
+   "Karşı bilgisayarın sesi (Windows ve Linux)",
+   "Yazılı sohbet, oturumu videoya kaydetme, yalnızca izleme",
+   "Uzaktan kilitleme, yeniden başlatma, kapatma ve ağdan uyandırma",
+   "Pencere kapanınca saatin yanında çalışmaya devam eder",
+   "Linux için bütün dağıtımlarda çalışan tek dosya"
+  ]
+ }
+]

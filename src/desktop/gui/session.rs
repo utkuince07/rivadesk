@@ -1,7 +1,10 @@
 //! Uzak masaüstü görünümü: çizim, araç çubuğu, fare ve klavye iletimi.
+use super::chat::Chat;
+use super::explorer::{bytes, pick, Explorer};
 use super::theme::*;
 use crate::platform::KeepAwake;
-use crate::proto::{self, Button, InputMsg, Key, Mods, Quality, ToHost};
+use crate::proto::{self, Button, InputMsg, Key, Mods, Power, Quality, ToHost};
+use crate::record::Recorder;
 use crate::viewer::{Session, Status, Update};
 use eframe::egui::{self, Color32, RichText, Vec2};
 use std::time::{Duration, Instant};
@@ -17,7 +20,19 @@ pub struct View {
     bar_open: bool,
     canvas_top: f32,
     hint_until: Option<Instant>,
-    quality: Quality,
+    pub quality: Quality,
+    /// Kısa kenar için piksel sınırı; 0: karşı ekranın kendi çözünürlüğü.
+    pub limit: u16,
+    /// Karşı tarafın sürüm 4 özellikleri bu bağlantıda duyuruldu.
+    greeted: bool,
+    sound: bool,
+    /// Yalnızca izle: fare ve klavye gönderilmez.
+    watch: bool,
+    chat: Chat,
+    files: Explorer,
+    recorder: Option<Recorder>,
+    /// Onay bekleyen kapatma isteği.
+    power: Option<Power>,
     monitor: usize,
     /// Küçültmeden, piksel piksel göster; taşan kısım fareyle kaydırılır.
     original: bool,
@@ -32,7 +47,7 @@ pub struct View {
 }
 
 impl View {
-    pub fn new(session: Session) -> Self {
+    pub fn new(session: Session, quality: Quality, limit: u16) -> Self {
         Self {
             session,
             tex: None,
@@ -42,7 +57,15 @@ impl View {
             bar_open: false,
             canvas_top: 0.0,
             hint_until: None,
-            quality: Quality::Balanced,
+            quality,
+            limit,
+            greeted: false,
+            sound: false,
+            watch: false,
+            chat: Chat::default(),
+            files: Explorer::default(),
+            recorder: None,
+            power: None,
             monitor: 0,
             original: false,
             fullscreen: false,
@@ -64,6 +87,12 @@ impl View {
         let info = self.session.state.lock().unwrap().info.clone()?;
         self.connected = Some(Instant::now());
         Some((self.session.address.clone(), info.name, info.os))
+    }
+
+    /// Karşı bilgisayarın bildirdiği ağ kartı adresi.
+    pub fn mac(&self) -> Option<(String, [u8; 6])> {
+        let mac = self.session.state.lock().unwrap().features.as_ref()?.mac?;
+        Some((self.session.address.clone(), mac))
     }
 
     fn image(&self) -> Option<image::RgbaImage> {
@@ -95,7 +124,9 @@ impl View {
         });
     }
 
-    pub fn leave(&self, ctx: &egui::Context) {
+    pub fn leave(&mut self, ctx: &egui::Context) {
+        // Kayıt dosyası tamamlanmadan dönülmez.
+        self.recorder = None;
         if self.fullscreen {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         }
@@ -105,8 +136,14 @@ impl View {
     /// Oturum bittiyse gösterilecek hata ile (`Some(None)`: kullanıcı kapattı) döner.
     pub fn show(&mut self, ui: &mut egui::Ui, rt: &tokio::runtime::Handle) -> Option<Option<String>> {
         let ctx = ui.ctx().clone();
-        let (status, info, updates, notices, bytes, upload, latency) = {
+        let (status, info, updates, notices, received, upload, download, latency, modern, chat) = {
             let mut s = self.session.state.lock().unwrap();
+            for f in std::mem::take(&mut s.saved) {
+                s.notices.push((Instant::now(), format!("İndirildi: {}", f.display())));
+            }
+            // Klasör indirilirken her dosya için ayrı satır birikmesin.
+            let extra = s.notices.len().saturating_sub(4);
+            s.notices.drain(..extra);
             s.notices.retain(|(t, _)| t.elapsed() < Duration::from_secs(7));
             (
                 s.status.clone(),
@@ -115,17 +152,42 @@ impl View {
                 s.notices.clone(),
                 s.bytes,
                 s.upload.clone(),
+                s.download.clone(),
                 s.latency,
+                s.features.is_some(),
+                s.chat.clone(),
             )
         };
         self.apply(&ctx, updates);
         let active = status == Status::Active;
-        if active && !self.was_active && self.connected.is_some() {
-            // Yeniden bağlanınca karşı taraf varsayılanlara döner; seçimleri geri yükle.
-            self.session.send(ToHost::Quality(self.quality));
-            self.session.send(ToHost::Monitor(self.monitor.min(255) as u8));
+        if active && !self.was_active {
+            // Her bağlantıda karşı taraf varsayılanlarla başlar; seçimleri yükle.
+            if self.quality != Quality::default() {
+                self.session.send(ToHost::Quality(self.quality));
+            }
+            if self.monitor > 0 {
+                self.session.send(ToHost::Monitor(self.monitor.min(255) as u8));
+            }
         }
         self.was_active = active;
+        if modern && !self.greeted {
+            if self.limit != 0 {
+                self.session.send(ToHost::Limit(self.limit));
+            }
+            if self.sound {
+                self.session.send(ToHost::Sound(true));
+            }
+            if self.files.open {
+                self.files.refresh(&self.session);
+            }
+        }
+        self.greeted = modern;
+        if let Some(rec) = &mut self.recorder {
+            ctx.request_repaint_after(crate::record::FRAME);
+            if !rec.frame(self.size.0, self.size.1, &self.pixels) {
+                self.recorder = None;
+            }
+        }
 
         let wait = match &status {
             Status::Ended(e) => return Some(Some(e.clone())),
@@ -140,10 +202,10 @@ impl View {
         let info = info?;
         if self.rate.0.elapsed() >= Duration::from_secs(1) {
             let s = self.rate.0.elapsed().as_secs_f64();
-            let mbit = bytes.saturating_sub(self.rate.1) as f64 * 8e-6 / s;
+            let mbit = received.saturating_sub(self.rate.1) as f64 * 8e-6 / s;
             let ms = latency.map(|l| format!("{} ms · ", l.as_millis())).unwrap_or_default();
             let text = format!("{ms}{:.0} kare/sn · {mbit:.1} Mbit/sn", self.rate.2 as f64 / s);
-            self.rate = (Instant::now(), bytes, 0, text);
+            self.rate = (Instant::now(), received, 0, text);
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{} - Riva Desk", info.name)));
         }
         ctx.request_repaint_after(Duration::from_secs(1));
@@ -176,16 +238,38 @@ impl View {
         if let Status::Reconnecting(n, why) = &status {
             close |= reconnecting(&ctx, *n, why);
         }
-        if !notices.is_empty() || upload.is_some() {
+        if active {
+            self.files.show(&ctx, &self.session, rt);
+            if let Some(text) = self.chat.news(&chat) {
+                let short: String = text.chars().take(120).collect();
+                self.session.state.lock().unwrap().notices.push((Instant::now(), format!("{}: {short}", info.name)));
+            }
+            if let Some(text) = self.chat.show(&ctx, &info.name, &chat) {
+                self.session.chat(&text);
+            }
+        }
+        self.power_dialog(&ctx, &info.name);
+        let moving = upload.is_some() || download.is_some();
+        if !notices.is_empty() || moving {
             egui::Area::new(egui::Id::unique("bildirim"))
                 .anchor(egui::Align2::RIGHT_BOTTOM, [-14.0, -14.0])
-                .interactable(false)
+                .order(egui::Order::Foreground)
+                .interactable(moving)
                 .show(&ctx, |ui| {
                     egui::Frame::popup(ui.style()).inner_margin(12).show(ui, |ui| {
                         ui.set_max_width(340.0);
                         if let Some((name, r)) = upload {
-                            ui.label(format!("Gönderiliyor: {name}"));
+                            ui.add(egui::Label::new(format!("Gönderiliyor: {name}")).truncate());
                             ui.add(egui::ProgressBar::new(r).show_percentage().fill(p.accent));
+                        }
+                        if let Some((name, got, size)) = download {
+                            ui.add(egui::Label::new(format!("Alınıyor: {name}")).truncate());
+                            let part = got as f32 / size.max(1) as f32;
+                            let text = format!("{} / {}", bytes(got), bytes(size));
+                            ui.add(egui::ProgressBar::new(part).text(text).fill(p.accent));
+                        }
+                        if moving && modern && button(ui, Kind::Plain, Some(icon::CLOSE), "Aktarımı iptal et", None).clicked() {
+                            self.session.cancel_files();
                         }
                         for (_, n) in notices {
                             ui.label(n);
@@ -326,22 +410,45 @@ impl View {
                 self.monitor_menu(ui, info);
             }
             self.keys_menu(ui, wide);
-            if button(ui, Kind::Plain, Some(icon::FILE_UP), label("Dosya gönder"), None)
-                .on_hover_text("Dosya gönder (pencereye de sürükleyebilirsiniz)")
+            if button(ui, Kind::Plain, Some(icon::FOLDER), label("Dosyalar"), None)
+                .on_hover_text("Dosya al ve gönder (pencereye de sürükleyebilirsiniz)")
                 .clicked()
             {
-                self.pick_files(rt);
+                if self.greeted {
+                    self.files.open ^= true;
+                    if self.files.open {
+                        self.files.refresh(&self.session);
+                    }
+                } else {
+                    // Eski sürüm yalnızca dosya kabul eder.
+                    pick(&self.session, rt, "", false);
+                }
             }
-            if icon_button(ui, icon::CAMERA, "Ekran görüntüsü al").clicked() {
-                self.screenshot(&info.name);
+            if self.greeted {
+                let (ico, tip) = if self.sound {
+                    (icon::SOUND, "Karşı bilgisayarın sesini kapat")
+                } else {
+                    (icon::MUTE, "Karşı bilgisayarın sesini aç")
+                };
+                if icon_button(ui, ico, tip).clicked() {
+                    self.sound ^= true;
+                    self.session.send(ToHost::Sound(self.sound));
+                }
+                let unread = self.chat.unread(&self.session.state.lock().unwrap().chat);
+                let b = icon_button(ui, icon::CHAT, "Sohbet");
+                if unread > 0 {
+                    ui.painter().circle_filled(b.rect.right_top() + Vec2::new(-7.0, 7.0), 5.0, p.red);
+                }
+                if b.clicked() {
+                    self.chat.open ^= true;
+                }
             }
-            let (ico, tip) = if self.original {
-                (icon::FIT, "Pencereye sığdır")
-            } else {
-                (icon::MONITOR, "Gerçek boyutta göster")
-            };
-            if icon_button(ui, ico, tip).clicked() {
-                self.original ^= true;
+            self.more_menu(ui, info);
+            if let Some(rec) = &self.recorder {
+                let b = button(ui, Kind::Danger, Some(icon::STOP), &clock(rec.since.elapsed().as_secs()), None);
+                if b.on_hover_text("Kaydı bitir").clicked() {
+                    self.recorder = None;
+                }
             }
             let (ico, tip) = if self.fullscreen {
                 (icon::SHRINK, "Tam ekrandan çık (Shift + F11)")
@@ -380,25 +487,135 @@ impl View {
     }
 
     fn quality_menu(&mut self, ui: &mut egui::Ui, wide: bool) {
-        let name = |q| match q {
-            Quality::Fast => "Hızlı",
-            Quality::Balanced => "Dengeli",
-            Quality::Best => "En iyi görüntü",
+        let old = (self.quality, self.limit);
+        let name = match (if self.greeted { self.limit } else { 0 }, old.0) {
+            (0, Quality::Fast) => "Hızlı".into(),
+            (0, Quality::Balanced) => "Dengeli".into(),
+            (0, Quality::Best) => "En iyi".into(),
+            (n, _) => format!("{n}p"),
         };
-        let old = self.quality;
-        let b = menu_button(ui, icon::GAUGE, if wide { name(old) } else { "" }, "Görüntü kalitesi");
+        let b = menu_button(ui, icon::GAUGE, if wide { &name } else { "" }, "Çözünürlük ve görüntü kalitesi");
         egui::Popup::menu(&b).show(|ui| {
-            for (q, sub) in [
-                (Quality::Fast, "Yavaş internet için"),
-                (Quality::Balanced, "Hareket ederken hızlı, durunca keskin"),
-                (Quality::Best, "Hızlı ağlar için"),
+            ui.set_min_width(290.0);
+            muted(ui, "Çözünürlük");
+            if self.greeted {
+                for (n, sub) in [
+                    (0, "Karşı ekranın kendi çözünürlüğü"),
+                    (1440, "2K"),
+                    (1080, "Full HD"),
+                    (720, "HD, orta hızlı internet için"),
+                    (480, "Yavaş internet ve mobil veri için"),
+                ] {
+                    let name = if n == 0 { "Özgün".into() } else { format!("{n}p") };
+                    ui.selectable_value(&mut self.limit, n, format!("{name}  -  {sub}"));
+                }
+            } else {
+                muted(ui, "Seçebilmek için karşı tarafın Riva Desk'i güncellemesi gerekiyor.");
+            }
+            ui.separator();
+            muted(ui, "Sıkıştırma");
+            for (q, text) in [
+                (Quality::Fast, "Hızlı  -  Yavaş internet için"),
+                (Quality::Balanced, "Dengeli  -  Hareket ederken hızlı, durunca keskin"),
+                (Quality::Best, "En iyi görüntü  -  Hızlı ağlar için"),
             ] {
-                let text = format!("{}  -  {sub}", name(q));
                 ui.selectable_value(&mut self.quality, q, text);
             }
         });
-        if old != self.quality {
+        if old.0 != self.quality {
             self.session.send(ToHost::Quality(self.quality));
+        }
+        if old.1 != self.limit {
+            self.session.send(ToHost::Limit(self.limit));
+        }
+    }
+
+    fn more_menu(&mut self, ui: &mut egui::Ui, info: &proto::HostInfo) {
+        let b = icon_button(ui, icon::DOTS, "Diğer işlemler");
+        egui::Popup::menu(&b).show(|ui| {
+            ui.set_width(250.0);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            if menu_item(ui, icon::CAMERA, "Ekran görüntüsü al", false).clicked() {
+                self.screenshot(&info.name);
+            }
+            let name = if self.recorder.is_some() { "Kaydı bitir" } else { "Oturumu videoya kaydet" };
+            if menu_item(ui, icon::RECORD, name, false).clicked() {
+                self.recorder = match self.recorder.take() {
+                    Some(_) => None,
+                    None => Some(self.record(&info.name)),
+                };
+            }
+            let name = if self.watch { "Fare ve klavyeyi aç" } else { "Yalnızca izle" };
+            if menu_item(ui, if self.watch { icon::MOUSE } else { icon::EYE }, name, false).clicked() {
+                self.watch ^= true;
+            }
+            let (ico, name) =
+                if self.original { (icon::FIT, "Pencereye sığdır") } else { (icon::MONITOR, "Gerçek boyutta göster") };
+            if menu_item(ui, ico, name, false).clicked() {
+                self.original ^= true;
+            }
+            if self.greeted {
+                ui.separator();
+                for (ico, name, p) in [
+                    (icon::LOCK, "Karşı bilgisayarı kilitle", Power::Lock),
+                    (icon::REFRESH, "Yeniden başlat", Power::Restart),
+                    (icon::POWER, "Bilgisayarı kapat", Power::ShutDown),
+                ] {
+                    if menu_item(ui, ico, name, p == Power::ShutDown).clicked() {
+                        if p == Power::Lock {
+                            self.session.send(ToHost::Power(p));
+                        } else {
+                            self.power = Some(p);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn record(&self, name: &str) -> Recorder {
+        let dir = dirs::video_dir().unwrap_or_else(crate::files::download_dir).join("Riva Desk");
+        let state = self.session.state.clone();
+        Recorder::start(dir, format!("{name} {}", crate::config::now()), move |r| {
+            let text = match r {
+                Ok(files) => format!("Kayıt tamamlandı: {}", files[0].display()),
+                Err(e) => format!("Kayıt yapılamadı: {e:#}"),
+            };
+            state.lock().unwrap().notices.push((Instant::now(), text));
+        })
+    }
+
+    fn power_dialog(&mut self, ctx: &egui::Context, name: &str) {
+        let Some(p) = self.power else { return };
+        let (ask, note, yes) = if p == Power::Restart {
+            (
+                format!("{name} yeniden başlatılsın mı?"),
+                "Kaydedilmemiş işler kaybolur. Orada gözetimsiz erişim ve otomatik başlatma açıksa bağlantı kendiliğinden geri gelir.",
+                "Yeniden başlat",
+            )
+        } else {
+            (format!("{name} kapatılsın mı?"), "Kaydedilmemiş işler kaybolur ve bağlantı biter.", "Kapat")
+        };
+        let modal = egui::Modal::new(egui::Id::unique("guc")).show(ctx, |ui| {
+            egui::Frame::new().inner_margin(12).show(ui, |ui| {
+                ui.set_width(380.0);
+                heading(ui, &ask);
+                muted(ui, note);
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    let w = (ui.available_width() - 8.0) / 2.0;
+                    if button(ui, Kind::Plain, None, "Vazgeç", Some(w)).clicked() {
+                        self.power = None;
+                    }
+                    if button(ui, Kind::Danger, Some(icon::POWER), yes, Some(w)).clicked() {
+                        self.session.send(ToHost::Power(p));
+                        self.power = None;
+                    }
+                });
+            });
+        });
+        if modal.should_close() {
+            self.power = None;
         }
     }
 
@@ -434,16 +651,6 @@ impl View {
         });
     }
 
-    fn pick_files(&self, rt: &tokio::runtime::Handle) {
-        let files = self.session.file_sender();
-        let pick = rfd::AsyncFileDialog::new().set_title("Gönderilecek dosyalar").pick_files();
-        rt.spawn(async move {
-            for f in pick.await.unwrap_or_default() {
-                let _ = files.send(f.path().to_path_buf());
-            }
-        });
-    }
-
     fn canvas(&mut self, ui: &mut egui::Ui, active: bool) {
         let Some(tex) = &self.tex else { return };
         let area = ui.available_rect_before_wrap();
@@ -455,7 +662,8 @@ impl View {
         } else {
             let fit = (area.width() / img.x).min(area.height() / img.y);
             // Pencerede büyütüp bulandırma; tam ekranda ekranı doldur.
-            if self.fullscreen { fit } else { fit.min(native) }
+            // Çözünürlük düşürüldüyse görüntü yine pencereyi doldurur.
+            if self.fullscreen || self.limit != 0 { fit } else { fit.min(native) }
         };
         let size = img * scale;
         // Taşan eksende konum, farenin alandaki yerine göre kayar.
@@ -495,13 +703,16 @@ impl View {
         let (events, dropped, window_focus) =
             ctx.input(|i| (i.events.clone(), i.raw.dropped_files.clone(), i.focused));
         for f in dropped {
-            self.session.send_file(f.path().to_path_buf());
+            self.session.files.send(f.path().to_path_buf(), self.files.folder());
         }
         let send = |m| self.session.send(ToHost::Input(m));
-        if !window_focus {
+        if !window_focus || self.watch {
             for button in self.held.drain(..) {
                 send(InputMsg::Button { button, down: false, mods: Mods::default() });
             }
+        }
+        if self.watch {
+            return;
         }
         let norm = |p: egui::Pos2| {
             let f = |v: f32, a: f32, len: f32| ((v - a) / len * 65535.0).clamp(0.0, 65535.0) as u16;

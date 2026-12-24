@@ -80,7 +80,28 @@ impl App {
                     }
                 }
             }
+            if self.tray.is_some() || !self.cfg.tray {
+                let name = "Kapatınca arka planda çalışsın";
+                let sub = "Pencere kapansa da bilgisayarınıza bağlanılabilir; simgesi saatin yanında durur.";
+                let on = &mut self.cfg.tray;
+                if row(ui, icon::BELL, name, sub, |ui| toggle(ui, on, name)).changed() {
+                    self.show_tray(&ui.ctx().clone());
+                    self.save();
+                }
+            }
+            #[cfg(target_os = "linux")]
+            if std::env::var_os("APPIMAGE").is_some() {
+                let name = "Uygulama menüsünde göster";
+                let on = &mut self.cfg.menu;
+                if row(ui, icon::LINUX, name, "", |ui| toggle(ui, on, name)).changed() {
+                    platform::app_menu(self.cfg.menu);
+                    self.save();
+                }
+            }
         });
+        ui.add_space(12.0);
+
+        card(ui, |ui| self.update_settings(ui));
         ui.add_space(12.0);
 
         card(ui, |ui| {

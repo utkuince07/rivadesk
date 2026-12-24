@@ -12,6 +12,7 @@ pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 pub const MAX_RELAY_FRAME: usize = 1024;
 pub const MAX_CLIPBOARD: usize = 1024 * 1024;
 pub const FILE_CHUNK: usize = 128 * 1024;
+pub const MAX_CHAT: usize = 4000;
 pub const MAX_DIM: u32 = 16384;
 pub const PING_EVERY: Duration = Duration::from_secs(5);
 /// Bu süre boyunca hiçbir şey gelmezse karşı taraf kopmuş sayılır.
@@ -90,9 +91,10 @@ pub enum InputMsg {
     Text(String),
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Quality {
     Fast,
+    #[default]
     Balanced,
     Best,
 }
@@ -110,6 +112,67 @@ pub enum ToHost {
     FileBegin { name: String, size: u64 },
     FileChunk(Vec<u8>),
     FileEnd,
+    // ---- Buradan sonrası yalnızca `Features` gönderen karşı tarafa yollanır (sürüm 4) ----
+    /// Görüntünün kısa kenarı en çok bu kadar piksel olsun; 0: ekranın kendi çözünürlüğü.
+    Limit(u16),
+    Chat(String),
+    Sound(bool),
+    Power(Power),
+    /// Klasör içeriği; boş yol: başlangıç yerleri.
+    List(String),
+    /// Dosyayı ya da klasörü gönder.
+    Get(String),
+    GetCancel,
+    /// Dosyayı `dir` klasörüne kaydet (boşsa İndirilenler). `name` `/` ile ayrılmış alt yol olabilir.
+    /// Ardından `FileChunk` ve `FileEnd` gelir.
+    Put { dir: String, name: String, size: u64 },
+    PutCancel,
+}
+
+impl ToHost {
+    /// Yalnızca `Features` gönderen karşı tarafın anladığı mesajlar.
+    pub fn modern(&self) -> bool {
+        use ToHost::*;
+        !matches!(
+            self,
+            Hello { .. } | Ping(_) | Ack(_) | Input(_) | Clipboard(_) | Quality(_) | Monitor(_) | FileBegin { .. }
+                | FileChunk(_) | FileEnd
+        )
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Power {
+    Lock,
+    Restart,
+    ShutDown,
+}
+
+/// Sürüm 4 ile gelen özellikleri destekleyen bilgisayarın tanıtımı.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Features {
+    pub version: u32,
+    /// Uyandırma paketi için ağ kartının adresi.
+    pub mac: Option<[u8; 6]>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub name: String,
+    pub path: String,
+    pub dir: bool,
+    pub size: u64,
+    /// Unix saniyesi.
+    pub modified: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct Listing {
+    pub path: String,
+    /// Bir üst klasör; başlangıç yerlerinde yok.
+    pub parent: Option<String>,
+    pub entries: Vec<Entry>,
+    pub error: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -134,6 +197,33 @@ pub enum ToViewer {
     Notice(String),
     /// Bütün ekranın VP9 karesi; yalnızca `rects` bölgeleri (x, y, en, boy) çizilir. Sürüm 3 ile geldi.
     Video { data: Vec<u8>, rects: Vec<(u32, u32, u32, u32)> },
+    // ---- Buradan sonrası yalnızca `hello` gönderen istemciye yollanır (sürüm 4) ----
+    Features(Features),
+    Chat(String),
+    /// `sound::encode` ile kodlanmış 48 kHz çift kanal ses parçası.
+    Sound(Vec<u8>),
+    Listing(Listing),
+    /// `name` `/` ile ayrılmış alt yol olabilir.
+    FileBegin { name: String, size: u64 },
+    FileChunk(Vec<u8>),
+    FileEnd,
+    /// İstenen aktarım bitti; hata olduysa nedeni.
+    GetDone(Option<String>),
+}
+
+/// Sürüm 3 ve öncesi, tanımadığı `version` değerini geri çevirir ve tanımadığı mesajda kopar.
+/// Bu yüzden yeni özellikler oturum açıldıktan sonra, eskilerin zararsızca yanıtladığı
+/// özel bir `Ping` ile duyurulur; destekleyen bilgisayar `Features` ile karşılık verir.
+const HELLO: u64 = u64::MAX - 0xffff;
+pub const LEVEL: u32 = 4;
+
+pub fn hello() -> ToHost {
+    ToHost::Ping(HELLO + LEVEL as u64)
+}
+
+/// `Ping`/`Pong` değeri bir duyuruysa karşı tarafın sürümü.
+pub fn hello_level(t: u64) -> Option<u32> {
+    t.checked_sub(HELLO).map(|v| v as u32)
 }
 
 pub fn device_name() -> String {

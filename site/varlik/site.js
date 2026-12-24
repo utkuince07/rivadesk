@@ -16,7 +16,7 @@ if (card) {
   card.classList.add('me');
   const main = $('#ana-indir');
   $('span', main).textContent = `${os} için indir`;
-  if (os !== 'Linux') { main.href = $('a', card).href; main.download = ''; }
+  main.href = $('a', card).href; main.download = '';
 }
 
 // Yardım: komut kopyalama ve bulunulan bölüm

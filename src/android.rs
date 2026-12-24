@@ -1,8 +1,8 @@
 //! Android uygulamasının çekirdeği. Java tarafındaki karşılığı: `com.rivadesk.app.Core`.
 use crate::clip;
-use crate::proto::{Button, InputMsg, Key, Mods, Quality, ToHost};
+use crate::proto::{Button, InputMsg, Key, Mods, Power, Quality, ToHost};
 use crate::viewer::{Session, Status, Update};
-use jni::objects::{JClass, JObject, JString};
+use jni::objects::{JClass, JObject, JShortArray, JString};
 use jni::sys::{jboolean, jint, jlong, jstring};
 use jni::JNIEnv;
 use std::collections::VecDeque;
@@ -70,13 +70,14 @@ extern "system" fn Java_com_rivadesk_app_Core_start(
     password: JString,
     relay: JString,
     name: JString,
+    downloads: JString,
 ) -> jlong {
-    let [address, password, relay, name] = [&address, &password, &relay, &name].map(|s| text(&mut env, s));
+    let [address, password, relay, name, downloads] = [&address, &password, &relay, &name, &downloads].map(|s| text(&mut env, s));
     let relay = crate::p2p::or_builtin(&relay);
     let dirty = Arc::new(AtomicBool::new(true));
     let d = dirty.clone();
     let wake = move || d.store(true, Ordering::Release);
-    let session = Session::start(runtime().handle(), address, password, relay, name, wake);
+    let session = Session::start(runtime().handle(), address, password, relay, name, downloads.into(), wake);
     let mut next = NEXT.lock().unwrap();
     *next += 1;
     *LIVE.lock().unwrap() = Some(Live { id: *next, session, updates: VecDeque::new(), dirty });
@@ -119,6 +120,12 @@ extern "system" fn Java_com_rivadesk_app_Core_poll(env: JNIEnv, _: JClass, id: j
             "upload": s.upload.as_ref().map(|(n, _)| n),
             "progress": s.upload.as_ref().map(|(_, r)| r),
             "clipboard": clip::incoming(),
+            "modern": s.features.is_some(),
+            "chat": s.chat,
+            "listing": s.listing.take(),
+            "download": s.download.as_ref().map(|d| &d.0),
+            "got": s.download.as_ref().map(|d| d.1 as f64 / d.2.max(1) as f64),
+            "saved": std::mem::take(&mut s.saved),
         });
         // Bağlantı koptuysa eski kareler çizilmesin ve onaylanmasın.
         if matches!(s.status, Status::Reconnecting(..)) {
@@ -294,7 +301,7 @@ extern "system" fn Java_com_rivadesk_app_Core_monitor(_: JNIEnv, _: JClass, id: 
 #[no_mangle]
 extern "system" fn Java_com_rivadesk_app_Core_file(mut env: JNIEnv, _: JClass, id: jlong, path: JString) {
     let p = PathBuf::from(text(&mut env, &path));
-    with(id, |l| l.session.send_file(p));
+    with(id, |l| l.session.files.send(p, ""));
 }
 
 #[no_mangle]
@@ -303,4 +310,84 @@ extern "system" fn Java_com_rivadesk_app_Core_clipboard(mut env: JNIEnv, _: JCla
     if !t.is_empty() && t.len() <= crate::proto::MAX_CLIPBOARD {
         clip::outgoing(t);
     }
+}
+
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_limit(_: JNIEnv, _: JClass, id: jlong, n: jint) {
+    send(id, ToHost::Limit(n.clamp(0, 16384) as u16));
+}
+
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_sound(_: JNIEnv, _: JClass, id: jlong, on: jboolean) {
+    send(id, ToHost::Sound(on != 0));
+}
+
+/// Gelen sesi `out` dizisine aktarır; yazılan örnek sayısını döner.
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_pcm(env: JNIEnv, _: JClass, id: jlong, out: JShortArray) -> jint {
+    let room = env.get_array_length(&out).unwrap_or(0) as usize;
+    let part = with(id, |l| {
+        let mut s = l.session.state.lock().unwrap();
+        let n = s.sound.len().min(room);
+        s.sound.drain(..n).collect::<Vec<_>>()
+    });
+    match part {
+        Some(p) if !p.is_empty() && env.set_short_array_region(&out, 0, &p).is_ok() => p.len() as jint,
+        _ => 0,
+    }
+}
+
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_chat(mut env: JNIEnv, _: JClass, id: jlong, t: JString) {
+    let t = text(&mut env, &t);
+    with(id, |l| l.session.chat(&t));
+}
+
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_power(_: JNIEnv, _: JClass, id: jlong, p: jint) {
+    send(id, ToHost::Power([Power::Lock, Power::Restart, Power::ShutDown][p.clamp(0, 2) as usize]));
+}
+
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_list(mut env: JNIEnv, _: JClass, id: jlong, path: JString) {
+    let path = text(&mut env, &path);
+    send(id, ToHost::List(path));
+}
+
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_get(mut env: JNIEnv, _: JClass, id: jlong, path: JString) {
+    let path = text(&mut env, &path);
+    send(id, ToHost::Get(path));
+}
+
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_cancel(_: JNIEnv, _: JClass, id: jlong) {
+    with(id, |l| l.session.cancel_files());
+}
+
+/// Bekler. Yeni sürüm varsa JSON, yoksa boş, hata olursa başında '!' olan metin.
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_update(env: JNIEnv, _: JClass) -> jstring {
+    let r = match runtime().block_on(crate::update::check()) {
+        Ok(Some(u)) => serde_json::to_string(&u).unwrap_or_default(),
+        Ok(None) => String::new(),
+        Err(e) => format!("!{e:#}"),
+    };
+    env.new_string(r).map_or(std::ptr::null_mut(), |s| s.into_raw())
+}
+
+/// Bekler. `package`: `update` yanıtındaki paket. Başarılıysa boş, değilse hata metni.
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_fetch(
+    mut env: JNIEnv,
+    _: JClass,
+    package: JString,
+    to: JString,
+) -> jstring {
+    let (package, to) = (text(&mut env, &package), text(&mut env, &to));
+    let r = serde_json::from_str(&package).map_err(Into::into).and_then(|p| {
+        runtime().block_on(crate::update::download(&p, to.as_ref(), |_| {}))
+    });
+    let r = r.err().map(|e: anyhow::Error| format!("{e:#}")).unwrap_or_default();
+    env.new_string(r).map_or(std::ptr::null_mut(), |s| s.into_raw())
 }

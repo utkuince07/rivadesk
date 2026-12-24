@@ -31,6 +31,8 @@ import java.util.List;
 public final class MainActivity extends Activity {
     /** Oturum ekranından dönen hata; bir kez gösterilir. */
     static String error;
+    static volatile boolean visible;
+    private boolean showUpdate;
 
     private Store store;
     private Ui ui;
@@ -44,6 +46,20 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         store = new Store(this);
         if (saved != null) keepAddress = saved.getString("address", "");
+        else showUpdate = getIntent().getBooleanExtra("update", false);
+        Updater.schedule(this);
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        showUpdate = i.getBooleanExtra("update", false);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        visible = false;
     }
 
     @Override
@@ -55,7 +71,19 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        visible = true;
         build();
+        // İzin, uygulama en az bir kez işe yaradıktan sonra istenir.
+        if (!store.computers().isEmpty()) Updater.askPermission(this);
+        if (showUpdate) {
+            showUpdate = false;
+            if (Updater.found != null) updateDialog();
+            else checkNow();
+        } else {
+            Updater.checkQuietly(this, () -> {
+                if (visible) build();
+            });
+        }
     }
 
     @Override
@@ -88,6 +116,9 @@ public final class MainActivity extends Activity {
         head.addView(ui.iconButton(Ui.SETTINGS, "Ayarlar", ui.muted, this::settings));
         page.addView(head);
 
+        if (Updater.found != null) {
+            page.addView(ui.action("Riva Desk " + Updater.version() + " hazır, güncelle", true, this::updateDialog), ui.wide(16));
+        }
         page.addView(ui.label("Bilgisayara bağlan", 24, ui.text, true), ui.wide(20));
         page.addView(ui.label("Karşı bilgisayarda görünen adresi ve parolayı yazın.", 15, ui.muted, false), ui.wide(8));
         page.addView(form(), ui.wide(16));
@@ -324,6 +355,13 @@ public final class MainActivity extends Activity {
         shots.setMinHeight(ui.dp(48));
         shots.setChecked(store.previews());
         col.addView(shots, ui.wide(10));
+        Switch news = new Switch(this);
+        news.setText("Yeni sürüm çıkınca haber ver");
+        news.setTextColor(ui.text);
+        news.setMinHeight(ui.dp(48));
+        news.setChecked(store.updates());
+        col.addView(news, ui.wide(4));
+        col.addView(ui.action("Güncellemeleri denetle", false, this::checkNow), ui.wide(8));
         String version = "";
         try {
             version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -337,7 +375,79 @@ public final class MainActivity extends Activity {
             store.relay(relay.getText().toString());
             store.theme(theme.getCheckedRadioButtonId() - 100);
             if (shots.isChecked() != store.previews()) store.previews(shots.isChecked());
+            store.updates(news.isChecked());
+            Updater.schedule(this);
             build();
+        });
+    }
+
+    private void toast(String text) {
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    private void checkNow() {
+        toast("Denetleniyor…");
+        new Thread(() -> {
+            String e = Updater.check(this);
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (!e.isEmpty()) toast(e);
+                else if (Updater.found == null) toast("En yeni sürümü kullanıyorsunuz");
+                else {
+                    build();
+                    updateDialog();
+                }
+            });
+        }).start();
+    }
+
+    private void updateDialog() {
+        org.json.JSONObject u = Updater.found;
+        if (u == null) return;
+        StringBuilder t = new StringBuilder();
+        org.json.JSONArray list = u.optJSONArray("releases");
+        for (int i = 0; list != null && i < list.length(); i++) {
+            org.json.JSONObject one = list.optJSONObject(i);
+            if (list.length() > 1) t.append(one.optString("surum")).append('\n');
+            org.json.JSONArray notes = one.optJSONArray("notlar");
+            for (int k = 0; notes != null && k < notes.length(); k++) t.append("• ").append(notes.optString(k)).append('\n');
+            t.append('\n');
+        }
+        long mb = Math.round(u.optJSONObject("package").optLong("boyut") / 1e6);
+        t.append("İndirme boyutu ").append(mb).append(" MB. Ayarlarınız ve listeniz aynen kalır.");
+        new AlertDialog.Builder(this, ui.dark ? R.style.DialogDark : R.style.DialogLight)
+                .setTitle("Riva Desk " + Updater.version()).setMessage(t.toString())
+                .setNegativeButton("Sonra", null).setPositiveButton("Güncelle", (d, w) -> install()).show();
+    }
+
+    private void install() {
+        Updater.install(this);
+        LinearLayout col = ui.column();
+        android.widget.ProgressBar bar =
+                new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        TextView text = ui.label("İndiriliyor…", 14, ui.muted, false);
+        col.addView(bar, ui.wide(4));
+        col.addView(text, ui.wide(10));
+        FrameLayout f = new FrameLayout(this);
+        f.setPadding(ui.dp(22), ui.dp(14), ui.dp(22), ui.dp(10));
+        f.addView(col);
+        AlertDialog d = new AlertDialog.Builder(this, ui.dark ? R.style.DialogDark : R.style.DialogLight)
+                .setTitle("Güncelleniyor").setView(f).setPositiveButton("Gizle", null).show();
+        f.post(new Runnable() {
+            @Override
+            public void run() {
+                if (isDestroyed() || !d.isShowing()) return;
+                int p = Updater.progress;
+                bar.setIndeterminate(p > 100);
+                bar.setProgress(Math.max(0, p));
+                text.setText(p > 100 ? "Kuruluyor…" : "İndiriliyor… %" + Math.max(0, p));
+                if (p < 0) {
+                    d.dismiss();
+                    if (!Updater.error.isEmpty()) toast(Updater.error);
+                    return;
+                }
+                f.postDelayed(this, 200);
+            }
         });
     }
 

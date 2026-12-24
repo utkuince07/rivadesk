@@ -44,6 +44,18 @@ pub mod icon {
     pub const TEXT: char = '\u{e6ee}';
     pub const IMAGE: char = '\u{e2ca}';
     pub const EYE_OFF: char = '\u{e224}';
+    pub const CHAT: char = '\u{e168}';
+    pub const SOUND: char = '\u{e44a}';
+    pub const MUTE: char = '\u{e45a}';
+    pub const FOLDER: char = '\u{e24a}';
+    pub const FILE: char = '\u{e230}';
+    pub const DOWNLOAD: char = '\u{e20c}';
+    pub const UP: char = '\u{e08e}';
+    pub const RECORD: char = '\u{e3ee}';
+    pub const STOP: char = '\u{e46e}';
+    pub const BELL: char = '\u{e0ce}';
+    pub const HOUSE: char = '\u{e2c2}';
+    pub const WAKE: char = '\u{e2de}';
 }
 
 #[derive(Clone, Copy)]
