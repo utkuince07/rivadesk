@@ -1,36 +1,76 @@
+<p align="center">
+  <a href="https://rivadesk.vercel.app/"><img src="docs/resim/kapak.webp" alt="Riva Desk: dizüstü bilgisayarda ve telefonda uzak masaüstü"></a>
+</p>
+
+<p align="center">
+  <a href="https://rivadesk.vercel.app/indir/RivaDesk-Windows.zip"><img src="docs/resim/indir-windows.png" width="180" alt="Windows için indir"></a>
+  <a href="https://rivadesk.vercel.app/indir/RivaDesk.apk"><img src="docs/resim/indir-android.png" width="180" alt="Android için indir"></a>
+  <a href="https://rivadesk.vercel.app/indir/RivaDesk-macOS.zip"><img src="docs/resim/indir-macos.png" width="180" alt="macOS için indir"></a>
+  <a href="https://rivadesk.vercel.app/indir/RivaDesk-Linux.AppImage"><img src="docs/resim/indir-linux.png" width="180" alt="Linux için indir"></a>
+</p>
+
+<p align="center">
+  <a href="https://rivadesk.vercel.app/">Web sitesi</a> ·
+  <a href="https://rivadesk.vercel.app/yardim.html">Yardım</a> ·
+  <a href="#kurulum">Kurulum</a> ·
+  <a href="docs/gelistirme.md">Geliştirme</a>
+</p>
+
 # Riva Desk
 
-Rust ile yazılmış uzak masaüstü. Bilgisayarlarda (Windows, macOS, Linux) aynı program hem
-yardım alan hem yardım eden tarafta çalışır. Android uygulaması bu bilgisayarlara bağlanıp
-onları yönetir; telefonun kendi ekranını paylaşmaz.
+Rust ile yazılmış uzak masaüstü programı. Bilgisayarlarda aynı program hem yardım alan hem yardım
+eden tarafta çalışır. Android uygulaması bu bilgisayarlara bağlanıp onları yönetir; telefonun kendi
+ekranını paylaşmaz. Üyelik ve süre sınırı yok.
 
-| Sistem | Dosya | En düşük sürüm |
-|---|---|---|
-| Windows | `RivaDesk.exe` (kurulumsuz) | Windows 10, 64 bit |
-| macOS | `RivaDesk-macOS.zip` (Intel + Apple Silicon) | 12.3 |
-| Linux | `RivaDesk-Linux.AppImage` (bütün dağıtımlar için tek dosya) | glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36), PipeWire |
-| Android | `RivaDesk.apk` | 8.0 |
+## Nasıl çalışır?
 
-- 9 haneli kimlikle internet üzerinden veya aynı ağda IP ile bağlantı
-- Uçtan uca şifreleme: SPAKE2 + ChaCha20-Poly1305; aktarıcı içeriği göremez
-- Bağlantı onayı, her özellik için ayrı izin, izlenirken sürekli görünen uyarı şeridi
-- Saniyede 60 kareye kadar VP9 video; bit hızı hatta kendiliğinden uyar. Yalnızca değişen
-  bölgeler çizilir, ekran durunca görüntü keskinleşir
-- Çözünürlük seçimi: 480p, 720p, 1080p, 1440p ya da özgün
-- Dosya yöneticisi: iki yönlü dosya ve klasör aktarımı, sürükle bırak
-- Karşı bilgisayarın sesi (Windows, Linux), yazılı sohbet, oturumu videoya kaydetme (WebM)
-- Kilitleme, yeniden başlatma, kapatma, ağdan uyandırma, yalnızca izleme
-- İki yönlü metin panosu, çoklu monitör, tam ekran, saatin yanındaki simge
-- Uygulama içi güncelleme: yeni sürümü bildirir, istenince SHA-256 ile doğrulayıp kurar
-- İsteğe bağlı sabit parola ve gözetimsiz erişim
-- **Süre sınırı yok.** Bağlantı koparsa kendiliğinden, yeniden onay istemeden geri gelir
-  (15 dakika içinde); oturum sırasında bilgisayar uyumaz
-- Koyu/açık tema, 6 vurgu rengi, yazı boyutu; önizlemeli, aranabilir bilgisayar listesi
-- Tek tuşla davet metni, uzak ekranın görüntüsünü kaydetme, gecikme göstergesi
+<img align="right" width="300" src="docs/resim/onay.webp" alt="Bağlantı isteği: her izin ayrı ayrı kapatılabilir">
+
+1. İki cihazda da Riva Desk'i açın.
+2. Karşı tarafın 9 haneli kimliğini ve parolasını yazıp **Bağlan**'a basın.
+3. Karşı taraf isteği kabul edince ekranı açılır.
+
+Kabul eden kişi fare, pano, dosya, ses ve kapatma izinlerini ayrı ayrı kapatabilir. Biri bağlıyken
+ekranda sürekli bir uyarı şeridi durur.
+
+Kendi bilgisayarınıza sabit parola koyarsanız, başında kimse yokken de bağlanabilirsiniz.
+
+<br clear="both">
+
+## Özellikler
+
+![Oturum penceresi ve çözünürlük menüsü](docs/resim/cozunurluk.webp)
+
+| | |
+|---|---|
+| **Çözünürlük** | 480p, 720p, 1080p, 1440p ya da özgün |
+| **Akıcı görüntü** | Saniyede 60 kareye kadar VP9 video; hız hattınıza göre ayarlanır, ekran durunca görüntü keskinleşir |
+| **Dosyalar** | Karşı bilgisayarın klasörlerinde gezinme, iki yönlü dosya ve klasör aktarımı |
+| **Ses** | Windows ve Linux bilgisayarda çalan sesi duyma |
+| **Sohbet ve kayıt** | Oturum içinde yazışma; bilgisayarda oturumu WebM videoya kaydetme |
+| **Uzaktan güç** | Kilitleme, yeniden başlatma, kapatma ve aynı ağdaki bilgisayarı uyandırma |
+| **Güncelleme** | Yeni sürümü bildirir; siz isteyince indirir, SHA-256 ile doğrular ve kurar |
+| **Kesintide geri dönme** | İnternet koparsa 15 dakika içinde yeniden onay istemeden bağlanır |
+| **Diğer** | Ortak metin panosu, çoklu monitör, tam ekran, yalnızca izleme, koyu ve açık tema |
+
+### Bilgisayarlarınız bir arada
+
+![Ana ekran: kimlik, izinler ve kayıtlı bilgisayarlar](docs/resim/ana-ekran.webp)
+
+### Telefondan yönetin
+
+![Android uygulaması: uzak ekran, klavye ve bağlantı ekranı](docs/resim/telefon.webp)
 
 ## Kurulum
 
-- **Windows:** `.exe` imzalı olmadığı için SmartScreen ilk açılışta uyarabilir: "Ek bilgi" >
+| Sistem | Dosya | En düşük sürüm |
+|---|---|---|
+| Windows | [`RivaDesk-Windows.zip`](https://rivadesk.vercel.app/indir/RivaDesk-Windows.zip) (kurulumsuz) | Windows 10, 64 bit |
+| macOS (deneme) | [`RivaDesk-macOS.zip`](https://rivadesk.vercel.app/indir/RivaDesk-macOS.zip) (Intel ve Apple Silicon) | 12.3 |
+| Linux | [`RivaDesk-Linux.AppImage`](https://rivadesk.vercel.app/indir/RivaDesk-Linux.AppImage) (bütün dağıtımlar için tek dosya) | glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36), PipeWire, 64 bit |
+| Android | [`RivaDesk.apk`](https://rivadesk.vercel.app/indir/RivaDesk.apk) | 8.0 |
+
+- **Windows:** Zip'i açıp `RivaDesk.exe` dosyasını çalıştırın. İmzalı olmadığı için SmartScreen ilk açılışta uyarabilir: "Ek bilgi" >
   "Yine de çalıştır".
 - **macOS:** Zip'i açıp uygulamayı Uygulamalar klasörüne taşıyın. Apple imzası olmadığından ilk
   açılış engellenir: Sistem Ayarları > Gizlilik ve Güvenlik > "Yine de Aç". Ekranı paylaşmak için
@@ -77,6 +117,8 @@ Tam ekrandan çıkış: Shift + F11. Gelen dosyalar İndirilenler klasörüne ka
 
 ## Güvenlik
 
+Bağlantılar uçtan uca şifrelidir: SPAKE2 ile el sıkışma, ChaCha20-Poly1305 ile şifreleme.
+
 - Parola ağdan hiç geçmez; her tahmin canlı bir bağlantı gerektirir. Art arda 5
   hatalı denemeden sonra bekleme süresi 30 saniyeden başlayıp katlanır.
 - Aktarıcı (ortak ya da kendinizin) hangi cihazların bağlandığını ve trafik miktarını görür,
@@ -105,59 +147,6 @@ Tam ekrandan çıkış: Shift + F11. Gelen dosyalar İndirilenler klasörüne ka
   paylaşımı XWayland ister.
 - Android'de uygulama arka plana geçince sistem bağlantıyı kesebilir; dönünce yeniden bağlanır.
 
-## Derleme
+## Geliştirme
 
-Bilgisayarda kendi sisteminiz için:
-
-```bash
-cargo build --release
-```
-
-Ubuntu/Debian için önce:
-
-```bash
-sudo apt install git make nasm clang libclang-dev pkg-config libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libxkbcommon-dev
-```
-
-İlk derlemede video kitaplığı libvpx GitHub'dan indirilip derlenir (`paket/vpx/build.sh`).
-
-Dağıtım paketleri Linux'ta üretilir. Her betiğin başında gerekenler yazar:
-
-| Betik | Çıktı |
-|---|---|
-| `cargo build --release --target x86_64-pc-windows-gnu` | Windows `.exe` (`gcc-mingw-w64-x86-64` gerekir) |
-| `paket/linux/build.sh` | `target/linux/` içinde `RivaDesk-Linux.AppImage`; `APPIMAGE_RUNTIME` ister |
-| `paket/macos/build.sh` | `target/RivaDesk-macOS.zip`; Mac'te de çalışır |
-| `android/build.sh` | `target/apk/RivaDesk.apk`; Android SDK + NDK gerekir |
-
-## Kod haritası
-
-| Dosya | Görev |
-|---|---|
-| `src/proto.rs` | Mesajlar, çerçeveleme, adres çözümleme |
-| `src/crypto.rs` | Parolayla el sıkışma ve şifreli kanal |
-| `src/p2p.rs` | Riva Desk ağı: kimlikle doğrudan bağlantı (iroh) |
-| `api/kimlik.mjs` | Vercel'de çalışan kimlik hizmeti; `KIMLIK_ANAHTARI` (en az 32 karakter) ister |
-| `src/relay.rs` | Buluşma/aktarma sunucusu |
-| `aktarici/` | Aynı sunucunun ekran kitaplığı istemeyen tek dosyalık hali (`aktarici/build.sh`) |
-| `src/viewer.rs`, `src/clip.rs` | Bağlanan tarafın ağ kısmı, pano |
-| `src/desktop/host.rs` | Kontrol edilen taraf |
-| `src/desktop/capture.rs`, `input.rs` | Ekran yakalama, fark bulma, kodlama kararı; fare ve klavye |
-| `src/desktop/dxgi.rs`, `x11.rs` | Windows ve X11'de hızlı ekran yakalama |
-| `src/desktop/pace.rs` | Bit hızını ve kare akışını hatta uydurma |
-| `src/update.rs` | Güncelleme denetimi, indirme, doğrulama ve yerine koyma |
-| `src/files.rs`, `src/sound.rs` | Dosya aktarımı ve klasör listesi; ses yakalama, kodlama, çalma |
-| `src/desktop/record.rs` | Oturumu WebM olarak kaydetme |
-| `src/video/` | VP9 kodlama ve çözme (libvpx) |
-| `src/desktop/wayland.rs` | Wayland'da portal ile ekran, fare ve klavye |
-| `src/desktop/platform.rs` | Uyku engelleme, sistemle başlatma, eksik izinler |
-| `src/desktop/gui/` | Arayüz: `theme` bileşenler, `home`, `settings`, `session` |
-| `src/android.rs`, `android/` | Telefon uygulamasının Rust köprüsü ve arayüzü |
-| `paket/` | macOS ve Linux paketleri |
-
-## Web sitesi
-
-Kaynak `site/` klasöründedir. Yeni sürümün notları önce `site/surumler.json` başına eklenir;
-kurulu uygulamalar güncellemeyi yayımlanan `surum.json` dosyasından öğrenir. `python3 site/hazirla.py`, `dagitim/` içindeki dosyalardan sürümü,
-boyutları ve SHA-256 özetlerini yazıp yayına hazır siteyi `yayin/` içine koyar. Vercel `vercel.json`
-sayesinde bu klasörü olduğu gibi yayımlar; `main` dalına her gönderimde site yenilenir.
+Derleme adımları, kod haritası ve sitenin yayımlanması: [docs/gelistirme.md](docs/gelistirme.md)
