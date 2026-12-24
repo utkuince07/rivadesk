@@ -1,9 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::sync::Arc;
-use rivadesk::{config::Config, gui, host::Host, platform, proto, relay::Relay};
+use rivadesk::{config::Config, gui, host::Host, platform, proto, relay::{self, Relay}};
 
 /// Riva Desk: uçtan uca şifreli uzak masaüstü. Komutsuz çalıştırınca pencere açılır.
 #[derive(Parser)]
@@ -50,17 +50,7 @@ fn run() -> Result<()> {
             // Programın eski adıyla tutulan kayıtlar varsa kimlikler değişmesin.
             let old = PathBuf::from("uzakmasa-kimlikler.txt");
             let db = if !db.exists() && old.exists() { old } else { db };
-            let l = match tokio::net::TcpListener::bind(&listen).await {
-                Err(e) if e.kind() != std::io::ErrorKind::AddrInUse => match listen.strip_prefix("[::]") {
-                    // IPv6'sı kapalı sunucu.
-                    Some(port) => tokio::net::TcpListener::bind(format!("0.0.0.0{port}")).await,
-                    None => Err(e),
-                },
-                l => l,
-            }
-            .with_context(|| format!("{listen} dinlenemiyor"))?;
-            println!("aktarıcı dinliyor: {}", l.local_addr()?);
-            Relay::new(Some(db))?.serve(l).await
+            Relay::run(&listen, db).await
         }),
         Some(Cmd::Host) => {
             ensure!(
@@ -71,7 +61,7 @@ fn run() -> Result<()> {
             #[cfg(windows)]
             let _ = enigo::set_dpi_awareness();
             let cfg = Config::load()?;
-            let host = Arc::new(Host::new(password, true, cfg.relay, cfg.direct));
+            let host = Arc::new(Host::new(password, true, relay::or_default(&cfg.relay), cfg.direct));
             *host.on_id.lock().unwrap() = Box::new(|id| {
                 println!("kimlik: {}", proto::format_id(id));
                 if let Ok(mut c) = Config::load() {

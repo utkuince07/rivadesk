@@ -40,24 +40,10 @@
     </section>
     <section id="internet"><h2>İnternet üzerinden bağlanma</h2>
       <p>Farklı ağlardaki cihazlar bir aktarıcı sunucuda buluşur. Sunucu yalnızca şifreli veriyi iletir. İnternetten ulaşılabilen küçük bir Linux sunucusu yeterlidir.</p>
-      <ol><li>Sunucuya Riva Desk deb paketini kurun ve TCP 7419 numaralı kapıyı açın.</li><li>Aktarıcıyı başlatın:</li></ol>
-      <pre><code>rivadesk relay --db kimlikler.txt</code></pre>
-      <p>Sunucu yeniden başlayınca kendiliğinden açılması için <code>/etc/systemd/system/rivadesk.service</code> dosyasını oluşturun:</p>
-      <pre><code>[Unit]
-Description=Riva Desk aktarici
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-ExecStart=/usr/bin/rivadesk relay --db /var/lib/rivadesk/kimlikler.txt
-DynamicUser=yes
-StateDirectory=rivadesk
-Restart=always
-
-[Install]
-WantedBy=multi-user.target</code></pre>
-      <pre><code>sudo systemctl enable --now rivadesk</code></pre>
-      <p>Sonra her cihazda sunucunun adresini Ayarlar'daki “Aktarıcı sunucu” alanına yazın. Bilgisayarlar 9 haneli birer kimlik alır; artık adres yerine bu kimlik yazılır. <code>kimlikler.txt</code> dosyasını silmeyin, silinirse kimlikler değişir.</p>
+      <ol><li>Sunucuda şu komutu çalıştırın. Aktarıcıyı kurar ve sunucu her açıldığında başlatır:</li></ol>
+      <pre><code>curl -fsSL https://rivadesk.vercel.app/kur.sh | sudo bash</code></pre>
+      <p>Sunucu sağlayıcınızın ayrı bir güvenlik duvarı varsa panelinden TCP 7419 numaralı kapıyı açın. Aynı komut sonradan güncelleme için de kullanılır.</p>
+      <p>Sonra her cihazda sunucunun adresini Ayarlar'daki “Aktarıcı sunucu” alanına yazın. Bilgisayarlar 9 haneli birer kimlik alır; artık adres yerine bu kimlik yazılır. Sunucudaki <code>/var/lib/rivadesk</code> klasörünü silmeyin, silinirse kimlikler değişir.</p>
     </section>
     <section id="onaysiz"><h2>Kendi bilgisayarınıza onaysız bağlanma</h2>
       <p>Başında kimsenin olmadığı bir bilgisayar için Ayarlar'dan sabit parola belirleyin, onay istemeden kabul etmeyi ve sistemle birlikte başlatmayı açın. Uzun ve başka yerde kullanmadığınız bir parola seçin: bilen herkes bağlanabilir.</p>

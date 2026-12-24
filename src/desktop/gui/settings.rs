@@ -96,7 +96,11 @@ impl App {
                 ui,
                 icon::GLOBE,
                 "Aktarıcı sunucu",
-                "İnternet üzerinden 9 haneli kimlikle bağlanmak için. İki tarafta da aynı olmalı.",
+                if crate::proto::DEFAULT_RELAY.is_empty() {
+                    "İnternet üzerinden 9 haneli kimlikle bağlanmak için. İki tarafta da aynı olmalı."
+                } else {
+                    "Boşsa Riva Desk sunucusu kullanılır. Kendi sunucunuzu iki tarafa da yazın."
+                },
                 |_| (),
             );
             let mut apply = false;
@@ -112,7 +116,7 @@ impl App {
             if apply {
                 self.cfg.relay = self.draft.relay.trim().into();
                 self.save();
-                self.host.relay_addr.send_replace(self.cfg.relay.clone());
+                self.host.relay_addr.send_replace(crate::relay::or_default(&self.cfg.relay));
                 self.say("Sunucu adresi kaydedildi");
             }
         });

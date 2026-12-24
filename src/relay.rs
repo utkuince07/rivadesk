@@ -9,11 +9,18 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot, Semaphore};
 
 const HOUR: Duration = Duration::from_secs(3600);
 const MINUTE: Duration = Duration::from_secs(60);
+/// İki yönde de bu süre boyunca hiçbir şey geçmeyen oturum kapatılır. Uçlar 5 saniyede bir
+/// yokladığından yalnızca ağdan sessizce düşenler buna takılır.
+const IDLE: Duration = Duration::from_secs(180);
+const MAX_CONNS: usize = 20_000;
+/// Tek adresten aynı anda açık bağlantı; bir ofisin ortak adresine yetecek kadar geniş.
+const MAX_PER_IP: u32 = 500;
 
 type Sid = [u8; 16];
 
@@ -25,6 +32,22 @@ struct State {
     waiting: HashMap<Sid, oneshot::Sender<TcpStream>>,
     limits: HashMap<(IpAddr, &'static str), (Instant, u32)>,
     next_conn: u64,
+    open: HashMap<IpAddr, u32>,
+}
+
+/// Bir adresin açık bağlantı sayısını düşene kadar tutar.
+struct Slot<'a>(&'a Relay, IpAddr);
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        let mut st = self.0.state.lock().unwrap();
+        if let Some(n) = st.open.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                st.open.remove(&self.1);
+            }
+        }
+    }
 }
 
 impl State {
@@ -67,8 +90,22 @@ impl Relay {
         Ok(Arc::new(Self { state: Mutex::new(state), db }))
     }
 
+    /// `listen` adresinde çalışır; IPv6'sı kapalı sunucuda `[::]` yerine `0.0.0.0` dener.
+    pub async fn run(listen: &str, db: PathBuf) -> Result<()> {
+        let l = match TcpListener::bind(listen).await {
+            Err(e) if e.kind() != std::io::ErrorKind::AddrInUse => match listen.strip_prefix("[::]") {
+                Some(port) => TcpListener::bind(format!("0.0.0.0{port}")).await,
+                None => Err(e),
+            },
+            l => l,
+        }
+        .with_context(|| format!("{listen} dinlenemiyor"))?;
+        println!("aktarıcı dinliyor: {}", l.local_addr()?);
+        Relay::new(Some(db))?.serve(l).await
+    }
+
     pub async fn serve(self: Arc<Self>, listener: TcpListener) -> Result<()> {
-        let slots = Arc::new(Semaphore::new(4096));
+        let slots = Arc::new(Semaphore::new(MAX_CONNS));
         loop {
             let permit = slots.clone().acquire_owned().await?;
             let (stream, addr) = match listener.accept().await {
@@ -82,9 +119,22 @@ impl Relay {
             let me = self.clone();
             tokio::spawn(async move {
                 let _permit = permit;
-                let _ = me.client(stream, addr.ip().to_canonical()).await;
+                let ip = addr.ip().to_canonical();
+                if let Some(_slot) = me.slot(ip) {
+                    let _ = me.client(stream, ip).await;
+                }
             });
         }
+    }
+
+    fn slot(&self, ip: IpAddr) -> Option<Slot<'_>> {
+        let mut st = self.state.lock().unwrap();
+        let n = st.open.entry(ip).or_insert(0);
+        if *n >= MAX_PER_IP {
+            return None;
+        }
+        *n += 1;
+        Some(Slot(self, ip))
     }
 
     async fn client(&self, mut s: TcpStream, ip: IpAddr) -> Result<()> {
@@ -220,11 +270,37 @@ impl Relay {
         // Bir yön kapanınca oturum biter; yarı açık bağlantı bırakmayız.
         let (mut ar, mut aw) = s.split();
         let (mut br, mut bw) = peer.split();
-        tokio::select! {
-            r = tokio::io::copy(&mut ar, &mut bw) => r?,
-            r = tokio::io::copy(&mut br, &mut aw) => r?,
+        let last = Mutex::new(Instant::now());
+        let idle = async {
+            loop {
+                let quiet = last.lock().unwrap().elapsed();
+                match IDLE.checked_sub(quiet) {
+                    Some(left) if !left.is_zero() => tokio::time::sleep(left).await,
+                    _ => return Ok(()),
+                }
+            }
         };
-        Ok(())
+        tokio::select! {
+            r = pipe(&mut ar, &mut bw, &last) => r,
+            r = pipe(&mut br, &mut aw, &last) => r,
+            r = idle => r,
+        }
+    }
+}
+
+async fn pipe(
+    r: &mut (impl AsyncRead + Unpin),
+    w: &mut (impl AsyncWrite + Unpin),
+    last: &Mutex<Instant>,
+) -> Result<()> {
+    let mut buf = vec![0; 32 * 1024];
+    loop {
+        let n = r.read(&mut buf).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        w.write_all(&buf[..n]).await?;
+        *last.lock().unwrap() = Instant::now();
     }
 }
 
@@ -241,6 +317,14 @@ fn unhex(s: &str) -> Option<[u8; 32]> {
         *o = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()?;
     }
     Some(out)
+}
+
+/// Ayarlarda yazan sunucu, boşsa programa gömülü olan.
+pub fn or_default(custom: &str) -> String {
+    match custom.trim() {
+        "" => DEFAULT_RELAY.into(),
+        a => a.into(),
+    }
 }
 
 /// Aktarıcıya bağlanır; ağ hatalarını anlaşılır hale getirir.
@@ -264,5 +348,23 @@ pub async fn open(addr: &str, req: RelayReq) -> Result<TcpStream> {
         RelayResp::Ready => Ok(s),
         RelayResp::Error(e) => bail!(e),
         _ => bail!("Aktarıcıdan beklenmeyen yanıt"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slots_per_ip() {
+        let r = Relay::new(None).unwrap();
+        let (a, b) = ([1, 2, 3, 4].into(), [5, 6, 7, 8].into());
+        let mut held: Vec<_> = (0..MAX_PER_IP).map(|_| r.slot(a).unwrap()).collect();
+        assert!(r.slot(a).is_none());
+        assert!(r.slot(b).is_some());
+        held.pop();
+        assert!(r.slot(a).is_some());
+        drop(held);
+        assert!(r.state.lock().unwrap().open.is_empty());
     }
 }

@@ -51,6 +51,11 @@ extern "system" fn Java_com_rivadesk_app_Core_check<'a>(mut env: JNIEnv<'a>, _: 
 }
 
 #[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_hasRelay(_: JNIEnv, _: JClass) -> jboolean {
+    (!crate::proto::DEFAULT_RELAY.is_empty()).into()
+}
+
+#[no_mangle]
 extern "system" fn Java_com_rivadesk_app_Core_start(
     mut env: JNIEnv,
     _: JClass,
@@ -60,6 +65,7 @@ extern "system" fn Java_com_rivadesk_app_Core_start(
     name: JString,
 ) -> jlong {
     let [address, password, relay, name] = [&address, &password, &relay, &name].map(|s| text(&mut env, s));
+    let relay = crate::relay::or_default(&relay);
     let dirty = Arc::new(AtomicBool::new(true));
     let d = dirty.clone();
     let wake = move || d.store(true, Ordering::Release);

@@ -37,4 +37,11 @@ for page in ("index.html", "yardim.html"):
     html = (ROOT / "site" / page).read_text()
     html = re.sub(r"@([A-Z][A-Z-]*)@", lambda m: values[m[1]], html)
     (OUT / page).write_text(html)
+kur = (ROOT / "site/kur.sh").read_text()
+for key, arch in (("@OZET-X86@", "x86_64"), ("@OZET-ARM@", "aarch64")):
+    name = f"rivadesk-aktarici-{arch}"
+    data = (DIST / name).read_bytes()
+    (OUT / "indir" / name).write_bytes(data)
+    kur = kur.replace(key, hashlib.sha256(data).hexdigest())
+(OUT / "kur.sh").write_text(kur)
 print(f"{OUT} hazır, sürüm {V}")

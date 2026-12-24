@@ -44,11 +44,13 @@ parolasını yazıp Bağlan'a basın, karşı taraf isteği kabul etsin. Güvenl
 TCP 7420 açık olmalı.
 
 **İnternet üzerinden:** İki tarafın da ulaşabildiği bir sunucuda (ör. küçük bir VPS)
-aktarıcıyı çalıştırın, TCP 7419'u açın:
+aktarıcıyı kurun, TCP 7419'u açın:
 
 ```bash
-rivadesk relay
+curl -fsSL https://rivadesk.vercel.app/kur.sh | sudo bash
 ```
+
+Elle çalıştırmak için `rivadesk relay` de aynı işi görür.
 
 Sonra iki bilgisayarda Ayarlar > Bağlantı > Aktarıcı sunucu alanına sunucunun adresini yazın.
 Program 9 haneli kimliğini alır. Telefonda aynı adres Ayarlar > Aktarıcı sunucu alanına yazılır.
@@ -117,6 +119,7 @@ Dağıtım paketleri Linux'ta üretilir. Her betiğin başında gerekenler yazar
 | `src/proto.rs` | Mesajlar, çerçeveleme, adres çözümleme |
 | `src/crypto.rs` | Parolayla el sıkışma ve şifreli kanal |
 | `src/relay.rs` | Buluşma/aktarma sunucusu |
+| `aktarici/` | Aynı sunucunun ekran kitaplığı istemeyen tek dosyalık hali (`aktarici/build.sh`) |
 | `src/viewer.rs`, `src/clip.rs` | Bağlanan tarafın ağ kısmı, pano |
 | `src/desktop/host.rs` | Kontrol edilen taraf |
 | `src/desktop/capture.rs`, `input.rs` | Ekran yakalama, fark bulma, JPEG; fare ve klavye |

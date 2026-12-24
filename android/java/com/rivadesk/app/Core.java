@@ -17,6 +17,8 @@ final class Core {
 
     /** Düzenlenmiş adres ya da '!' ile başlayan hata. */
     static native String check(String address);
+    /** Programa gömülü bir aktarıcı sunucu var mı? */
+    static native boolean hasRelay();
     static native long start(String address, String password, String relay, String name);
     static native void stop(long id);
     static native String poll(long id);
