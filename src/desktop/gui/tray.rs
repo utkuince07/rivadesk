@@ -2,6 +2,7 @@
 use std::sync::mpsc::Sender;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub enum Event {
     Open,
     Quit,

@@ -11,7 +11,7 @@ import pathlib
 import sys
 
 FRAMEWORKS = {
-    "AppKit": "C", "ApplicationServices": "A", "AVFoundation": "A", "Carbon": "A", "Cocoa": "A",
+    "AppKit": "C", "ApplicationServices": "A", "AudioToolbox": "A", "AudioUnit": "A", "CoreAudio": "A", "AVFoundation": "A", "Carbon": "A", "Cocoa": "A",
     "ColorSync": "A", "CoreFoundation": "A", "CoreGraphics": "A", "CoreMedia": "A", "CoreServices": "A", "CoreText": "A",
     "CoreVideo": "A", "Foundation": "C", "IOKit": "A", "IOSurface": "A", "Metal": "A", "OpenGL": "A",
     "QuartzCore": "A", "ScreenCaptureKit": "A", "Security": "A", "SystemConfiguration": "A", "UniformTypeIdentifiers": "A",

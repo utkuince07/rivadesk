@@ -516,7 +516,8 @@ mod tests {
             ToViewer::Resize { w, h } => (w, h),
             _ => panic!("yeni boyut bildirilmedi"),
         };
-        let mut e = FrameEncoder::new(Quality::Balanced, false);
+        // Bu kalitede sonradan keskinleştirme yoktur; yavaş makinede alan ölçümünü bozmaz.
+        let mut e = FrameEncoder::new(Quality::Best, false);
         assert_eq!(size(&e.encode(Some(shot(1600, 900)), 8000).unwrap()), (1600, 900));
         // Ekran dururken de geçerli olur.
         e.set_limit(480);

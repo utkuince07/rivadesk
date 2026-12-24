@@ -79,6 +79,12 @@ mod imp {
             .is_ok_and(|s| s.success())
     }
 
+    /// Bildirimlerde görünecek ad; kaydedilemezse Windows başka bir programın adını gösterir.
+    pub fn toast_id() -> Option<&'static str> {
+        const KEY: &str = r"HKCU\Software\Classes\AppUserModelId\RivaDesk";
+        reg(&["add", KEY, "/v", "DisplayName", "/t", "REG_SZ", "/d", "Riva Desk", "/f"]).then_some("RivaDesk")
+    }
+
     pub fn autostart() -> Option<bool> {
         // Programın eski adıyla açılmış başlangıç kaydını yenile.
         if reg(&["query", RUN, "/v", "UzakMasa"]) && set_autostart(true) {
@@ -294,13 +300,15 @@ pub fn notify(title: &str, text: &str) {
             any(&[&["osascript", "-e", &format!("display notification \"{}\" with title \"{}\"", q(&text), q(&title))]])
         };
         #[cfg(not(target_os = "macos"))]
-        let r = notify_rust::Notification::new()
-            .appname("Riva Desk")
-            .summary(&title)
-            .body(&text)
-            .icon("rivadesk")
-            .show()
-            .map(|_| ());
+        let r = {
+            let mut n = notify_rust::Notification::new();
+            n.appname("Riva Desk").summary(&title).body(&text).icon("rivadesk");
+            #[cfg(windows)]
+            if let Some(id) = imp::toast_id() {
+                n.app_id(id);
+            }
+            n.show().map(|_| ())
+        };
         if let Err(e) = r {
             eprintln!("bildirim gösterilemedi: {e}");
         }
@@ -358,4 +366,13 @@ pub fn missing_permissions() -> Vec<Missing> {
         });
     }
     out
+}
+
+/// Ses kitaplığı macOS 14.2 ile gelen bu işleve doğrudan bağlanır ve daha eski sürümlerde program
+/// hiç açılmazdı. macOS'ta bilgisayar sesi paylaşılmadığından çağrılmaz; boş karşılığı yeter.
+#[cfg(target_os = "macos")]
+#[no_mangle]
+#[allow(non_snake_case)]
+extern "C" fn AudioHardwareDestroyProcessTap(_tap: u32) -> i32 {
+    0
 }
