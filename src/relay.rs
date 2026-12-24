@@ -304,11 +304,11 @@ async fn pipe(
     }
 }
 
-fn hex(b: &[u8]) -> String {
+pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn unhex(s: &str) -> Option<[u8; 32]> {
+pub fn unhex(s: &str) -> Option<[u8; 32]> {
     if s.len() != 64 || !s.is_ascii() {
         return None;
     }
@@ -317,14 +317,6 @@ fn unhex(s: &str) -> Option<[u8; 32]> {
         *o = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()?;
     }
     Some(out)
-}
-
-/// Ayarlarda yazan sunucu, boşsa programa gömülü olan.
-pub fn or_default(custom: &str) -> String {
-    match custom.trim() {
-        "" => DEFAULT_RELAY.into(),
-        a => a.into(),
-    }
 }
 
 /// Aktarıcıya bağlanır; ağ hatalarını anlaşılır hale getirir.

@@ -3,6 +3,7 @@
 pub mod android;
 pub mod clip;
 pub mod crypto;
+pub mod p2p;
 pub mod proto;
 pub mod relay;
 pub mod viewer;

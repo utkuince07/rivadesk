@@ -1,13 +1,13 @@
 //! Bağlanan taraf: oturumun ağ kısmı. Çizim `gui` içindedir.
 use crate::crypto::handshake_viewer;
 use crate::proto::*;
-use crate::{clip, relay};
+use crate::{clip, p2p, relay};
 use anyhow::{bail, ensure, Context, Result};
 use rayon::prelude::*;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::mpsc;
 use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
 
@@ -123,6 +123,9 @@ impl Session {
     }
 }
 
+type In = Box<dyn AsyncRead + Send + Unpin>;
+type Out = Box<dyn AsyncWrite + Send + Unpin>;
+
 #[derive(Clone)]
 struct Net {
     /// Karşı tarafta görünecek ad.
@@ -146,8 +149,14 @@ impl Net {
         files: &mut mpsc::UnboundedReceiver<PathBuf>,
         resume: &mut Option<[u8; 16]>,
     ) -> Result<()> {
+        let mut route = None;
         let connect = async {
-            let stream = match parse_target(addr)? {
+            let tcp = match parse_target(addr)? {
+                Target::Id(id) if relay_addr == p2p::BUILTIN => {
+                    let (r, w) = p2p::dial(id).await?;
+                    route = Some(w.route());
+                    return handshake_viewer(Box::new(r) as In, Box::new(w) as Out, password).await;
+                }
                 Target::Direct(a) => relay::dial(&a).await?,
                 Target::Id(id) => {
                     ensure!(
@@ -158,8 +167,8 @@ impl Net {
                         .await?
                 }
             };
-            let (r, w) = stream.into_split();
-            handshake_viewer(r, w, password).await
+            let (r, w) = tcp.into_split();
+            handshake_viewer(Box::new(r) as In, Box::new(w) as Out, password).await
         };
         // Kullanıcı vazgeçerse (Session bırakılırsa) rx kapanır.
         let (mut r, mut w) = tokio::select! {
@@ -195,6 +204,16 @@ impl Net {
         let clipboard = clip::spawn(move |t| {
             let _ = clip_tx.send(t);
         });
+
+        // Doğrudan yol genellikle ilk saniyelerde bulunur; bulunamadıysa yavaşlığın nedenini söyle.
+        let route_note = async {
+            tokio::time::sleep(Duration::from_secs(8)).await;
+            if route.is_some_and(|r| r.relayed()) {
+                let text = "Doğrudan bağlantı kurulamadı, ortak aktarıcı kullanılıyor. Görüntü yavaşsa kaliteyi Hızlı yapın.";
+                self.with(|s| s.notices.push((Instant::now(), text.into())));
+            }
+            std::future::pending::<Result<()>>().await
+        };
 
         let epoch = Instant::now();
         let writer = async {
@@ -277,6 +296,7 @@ impl Net {
         tokio::select! {
             r = writer => r,
             r = reader => r,
+            r = route_note => r,
             _ = self.uploads(files, chunk_tx) => Ok(()), // Session bırakıldı
         }
     }

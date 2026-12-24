@@ -3,7 +3,7 @@ use anyhow::{ensure, Result};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::sync::Arc;
-use rivadesk::{config::Config, gui, host::Host, platform, proto, relay::{self, Relay}};
+use rivadesk::{config::Config, gui, host::Host, p2p, platform, proto, relay::Relay};
 
 /// Riva Desk: uçtan uca şifreli uzak masaüstü. Komutsuz çalıştırınca pencere açılır.
 #[derive(Parser)]
@@ -61,7 +61,7 @@ fn run() -> Result<()> {
             #[cfg(windows)]
             let _ = enigo::set_dpi_awareness();
             let cfg = Config::load()?;
-            let host = Arc::new(Host::new(password, true, relay::or_default(&cfg.relay), cfg.direct));
+            let host = Arc::new(Host::new(password, true, p2p::or_builtin(&cfg.relay), cfg.direct));
             *host.on_id.lock().unwrap() = Box::new(|id| {
                 println!("kimlik: {}", proto::format_id(id));
                 if let Ok(mut c) = Config::load() {

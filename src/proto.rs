@@ -5,8 +5,6 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const RELAY_PORT: u16 = 7419;
-/// Riva Desk'in kendi aktarıcısı; ayarlarda başka sunucu yazılmadıysa bu kullanılır.
-pub const DEFAULT_RELAY: &str = "";
 pub const DIRECT_PORT: u16 = 7420;
 /// Şifreli bir çerçevenin en büyük boyu.
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;

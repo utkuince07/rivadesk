@@ -23,7 +23,8 @@ for abi in "${abis[@]}"; do
     *) echo "bilinmeyen abi: $abi" >&2; exit 1 ;;
   esac
   var=$(echo "$t" | tr a-z- A-Z_)
-  env "CARGO_TARGET_${var}_LINKER=$clang/$cc" CARGO_TARGET_DIR=target/android \
+  low=${t//-/_}
+  env "CARGO_TARGET_${var}_LINKER=$clang/$cc" "CC_$low=$clang/$cc" "AR_$low=$clang/llvm-ar" CARGO_TARGET_DIR=target/android \
     cargo rustc --quiet --release --lib --crate-type cdylib --target "$t" -- -C link-arg=-Wl,-z,max-page-size=16384
   mkdir -p "$out/lib/$abi"
   cp "target/android/$t/release/librivadesk.so" "$out/lib/$abi/"

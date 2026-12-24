@@ -79,6 +79,7 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
         clean(outbox());
 
         String device = Settings.Global.getString(getContentResolver(), Settings.Global.DEVICE_NAME);
+        Core.init(getApplicationContext());
         session = Core.start(address, password, store.relay(), device == null || device.isEmpty() ? Build.MODEL : device);
         build();
         view.session = session;

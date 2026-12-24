@@ -1,6 +1,6 @@
 [package]
 name = "rivadesk"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "AnyDesk benzeri, uçtan uca şifreli uzak masaüstü"
 
@@ -9,9 +9,11 @@ anyhow = "1"
 chacha20poly1305 = "0.10"
 hkdf = "0.12"
 hostname = "0.4"
+iroh = { version = "1.7", default-features = false, features = ["portmapper", "tls-ring"] }
 postcard = { version = "1", features = ["use-std"] }
 rand = "0.8"
 rayon = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -29,6 +31,7 @@ clap = { version = "4", features = ["derive"] }
 dirs = "6"
 eframe = { version = "0.38", features = ["glow"] }
 enigo = "0.6"
+iroh = { version = "1.7", default-features = false, features = ["platform-verifier"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 rfd = "0.17"
@@ -52,3 +55,5 @@ opt-level = 2
 
 [profile.release]
 strip = true
+lto = true
+codegen-units = 1

@@ -51,8 +51,15 @@ extern "system" fn Java_com_rivadesk_app_Core_check<'a>(mut env: JNIEnv<'a>, _: 
 }
 
 #[no_mangle]
-extern "system" fn Java_com_rivadesk_app_Core_hasRelay(_: JNIEnv, _: JClass) -> jboolean {
-    (!crate::proto::DEFAULT_RELAY.is_empty()).into()
+extern "system" fn Java_com_rivadesk_app_Core_init(env: JNIEnv, _: JClass, app: JObject) {
+    // Sistemin DNS sunucuları yalnızca Java üzerinden okunabiliyor.
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let (Ok(vm), Ok(app)) = (env.get_java_vm(), env.new_global_ref(&app)) else { return };
+        // SAFETY: JavaVM süreç boyunca yaşar; genel başvuru bilerek hiç bırakılmaz.
+        unsafe { iroh::dns::install_android_jni_context(vm.get_java_vm_pointer().cast(), app.as_raw().cast()) };
+        std::mem::forget(app);
+    });
 }
 
 #[no_mangle]
@@ -65,7 +72,7 @@ extern "system" fn Java_com_rivadesk_app_Core_start(
     name: JString,
 ) -> jlong {
     let [address, password, relay, name] = [&address, &password, &relay, &name].map(|s| text(&mut env, s));
-    let relay = crate::relay::or_default(&relay);
+    let relay = crate::p2p::or_builtin(&relay);
     let dirty = Arc::new(AtomicBool::new(true));
     let d = dirty.clone();
     let wake = move || d.store(true, Ordering::Release);

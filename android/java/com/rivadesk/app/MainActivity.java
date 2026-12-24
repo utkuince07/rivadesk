@@ -297,9 +297,7 @@ public final class MainActivity extends Activity {
     private void settings() {
         LinearLayout col = ui.column();
         col.addView(ui.label("Aktarıcı sunucu", 15, ui.text, true));
-        col.addView(ui.label(Core.hasRelay()
-                ? "Boşsa Riva Desk sunucusu kullanılır. Kendi sunucunuzu bilgisayara da yazın."
-                : "9 haneli kimlikle bağlanmak için. Bilgisayardaki ayarla aynı olmalı.", 13, ui.muted, false), ui.wide(4));
+        col.addView(ui.label("Gerekmez, boş bırakın. Kendi sunucunuzu kullanacaksanız bilgisayara da yazın.", 13, ui.muted, false), ui.wide(4));
         EditText relay = ui.input("ornek.com", store.relay(), false);
         relay.setInputType(relay.getInputType() | InputType.TYPE_TEXT_VARIATION_URI);
         col.addView(relay, ui.wide(10));
@@ -354,11 +352,6 @@ public final class MainActivity extends Activity {
         if (p.isEmpty()) {
             show("Parolayı yazın");
             password.requestFocus();
-            return;
-        }
-        if (a.matches("\\d{9}") && store.relay().isEmpty() && !Core.hasRelay()) {
-            show("Kimlikle bağlanmak için önce Ayarlar'a aktarıcı sunucunun adresini yazın. "
-                    + "Aynı ağdaysanız bilgisayarın yerel ağ adresini kullanabilirsiniz.");
             return;
         }
         show(null);

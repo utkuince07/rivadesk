@@ -4,12 +4,14 @@ use crate::crypto::{handshake_host, HostHandshake, SecureReader, SecureWriter};
 use crate::files::Incoming;
 use crate::input::InputSink;
 use crate::proto::*;
-use crate::{clip, relay};
+use crate::{clip, p2p, relay};
+use iroh::Watcher;
 use anyhow::{bail, Context, Result};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -212,7 +214,9 @@ impl Host {
                     let me = self.clone();
                     tokio::spawn(async move {
                         let _permit = permit;
-                        me.session(s, a.ip().to_canonical().to_string()).await;
+                        let _ = s.set_nodelay(true);
+                        let (r, w) = s.into_split();
+                        me.session(r, w, a.ip().to_canonical().to_string()).await;
                     });
                 }
                 Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
@@ -232,11 +236,16 @@ impl Host {
                 }
                 continue;
             }
-            let addr = with_port(&addr, RELAY_PORT);
             self.update(|s| s.relay = RelayStatus::Connecting);
             let started = Instant::now();
             tokio::select! {
-                r = self.clone().relay_once(&addr) => {
+                r = async {
+                    if addr == p2p::BUILTIN {
+                        self.clone().p2p_once().await
+                    } else {
+                        self.clone().relay_once(&with_port(&addr, RELAY_PORT)).await
+                    }
+                } => {
                     let e = r.err().map(|e| e.to_string()).unwrap_or_default();
                     self.update(|s| s.relay = RelayStatus::Failed(e));
                 }
@@ -276,7 +285,8 @@ impl Host {
                         let (me, addr) = (self.clone(), addr.to_string());
                         tokio::spawn(async move {
                             if let Ok(s) = relay::open(&addr, RelayReq::Accept { sid }).await {
-                                me.session(s, "aktarıcı üzerinden".into()).await;
+                                let (r, w) = s.into_split();
+                                me.session(r, w, "aktarıcı üzerinden".into()).await;
                             }
                         });
                     }
@@ -295,14 +305,63 @@ impl Host {
         tokio::select! { r = reader => r, r = pinger => r }
     }
 
-    async fn session(self: Arc<Self>, s: TcpStream, address: String) {
-        if let Err(e) = self.clone().session_inner(s, &address).await {
+    /// Riva Desk ağında kimlikle bulunur olur; hata ya da iptalde ağdan ayrılır.
+    async fn p2p_once(self: Arc<Self>) -> Result<()> {
+        let me = crate::config::network_identity().await?;
+        println!("kimlik: {}", format_id(me.id));
+        self.serve_p2p(p2p::listen(&me).await?, me.id).await
+    }
+
+    pub async fn serve_p2p(self: Arc<Self>, ep: iroh::Endpoint, id: u32) -> Result<()> {
+        let mut relays = ep.home_relay_status();
+        let status = async {
+            loop {
+                let list = relays.get();
+                let error = list.iter().find_map(|r| r.last_error());
+                let new = if list.iter().any(|r| r.is_connected()) {
+                    RelayStatus::Online(id)
+                } else if let Some(e) = error {
+                    eprintln!("internet: {e:#}");
+                    RelayStatus::Failed("İnternet bağlantısı yok ya da engelleniyor".into())
+                } else {
+                    RelayStatus::Connecting
+                };
+                self.update(|s| s.relay = new);
+                relays.updated().await?;
+            }
+        };
+        let accept = async {
+            let slots = Arc::new(tokio::sync::Semaphore::new(16));
+            loop {
+                let permit = slots.clone().acquire_owned().await?;
+                let incoming = ep.accept().await.context("ağ kapandı")?;
+                let me = self.clone();
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    if let Ok((r, w)) = p2p::answer(incoming).await {
+                        me.session(r, w, "internet üzerinden".into()).await;
+                    }
+                });
+            }
+        };
+        tokio::select! { r = status => r, r = accept => r }
+    }
+
+    async fn session<R, W>(self: Arc<Self>, r: R, w: W, address: String)
+    where
+        R: AsyncRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        if let Err(e) = self.clone().session_inner(r, w, &address).await {
             self.log(false, format!("{address}: {e:#}"));
         }
     }
 
-    async fn session_inner(self: Arc<Self>, s: TcpStream, address: &str) -> Result<()> {
-        s.set_nodelay(true)?;
+    async fn session_inner<R, W>(self: Arc<Self>, r: R, w: W, address: &str) -> Result<()>
+    where
+        R: AsyncRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
         let password = {
             let mut st = self.state.lock().unwrap();
             if st.locked_until.is_some_and(|t| t > Instant::now()) {
@@ -316,7 +375,6 @@ impl Host {
             }
             st.password.clone()
         };
-        let (r, w) = s.into_split();
         let (mut r, mut w) = match handshake_host(r, w, &password).await {
             Ok(HostHandshake::Ok(r, w)) => {
                 self.update(|s| (s.failures, s.locked_until) = (0, None));
@@ -434,8 +492,8 @@ impl Host {
 
     async fn stream<R, W>(self: Arc<Self>, mut r: SecureReader<R>, mut w: SecureWriter<W>) -> Result<()>
     where
-        R: tokio::io::AsyncRead + Unpin,
-        W: tokio::io::AsyncWrite + Unpin,
+        R: AsyncRead + Unpin,
+        W: AsyncWrite + Unpin,
     {
         let shared = Arc::new(StreamShared::default());
         // Oturum hangi yoldan biterse bitsin yakalama durur.

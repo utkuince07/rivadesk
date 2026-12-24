@@ -11,7 +11,7 @@ onları yönetir; telefonun kendi ekranını paylaşmaz.
 | Linux | `.deb`, `.rpm`, `.AppImage` | glibc 2.35 (Ubuntu 22.04, Debian 12, Fedora 36), PipeWire |
 | Android | `RivaDesk.apk` | 8.0 |
 
-- 9 haneli kimlikle (aktarıcı sunucu üzerinden) veya IP ile doğrudan bağlantı
+- 9 haneli kimlikle internet üzerinden veya aynı ağda IP ile bağlantı
 - Uçtan uca şifreleme: SPAKE2 + ChaCha20-Poly1305; aktarıcı içeriği göremez
 - Bağlantı onayı, fare/pano/dosya izinleri, izlenirken sürekli görünen uyarı şeridi
 - Yalnızca değişen bölgeler gönderilir; ekran durunca görüntü keskinleşir
@@ -43,17 +43,19 @@ UzakMasa adlı eski sürümün ayarları ve bilgisayar listesi ilk açılışta 
 parolasını yazıp Bağlan'a basın, karşı taraf isteği kabul etsin. Güvenlik duvarında
 TCP 7420 açık olmalı.
 
-**İnternet üzerinden:** İki tarafın da ulaşabildiği bir sunucuda (ör. küçük bir VPS)
-aktarıcıyı kurun, TCP 7419'u açın:
+**İnternet üzerinden:** Karşı tarafın ana ekranındaki 9 haneli kimliği ve parolasını yazın.
+Ayar gerekmez. Cihazlar olabiliyorsa doğrudan bağlanır, olmuyorsa trafik iroh'un ortak
+aktarıcılarından şifreli geçer.
+
+**Kendi aktarıcınız (isteğe bağlı):** Ortak aktarıcıların hızı sınırlıdır ve kesintisizlik
+sözü yoktur. Kendi Linux sunucunuza kurmak için TCP 7419'u açıp şunu çalıştırın, sonra adresini
+bütün cihazlarda Ayarlar > Aktarıcı sunucu alanına yazın:
 
 ```bash
 curl -fsSL https://rivadesk.vercel.app/kur.sh | sudo bash
 ```
 
 Elle çalıştırmak için `rivadesk relay` de aynı işi görür.
-
-Sonra iki bilgisayarda Ayarlar > Bağlantı > Aktarıcı sunucu alanına sunucunun adresini yazın.
-Program 9 haneli kimliğini alır. Telefonda aynı adres Ayarlar > Aktarıcı sunucu alanına yazılır.
 
 **Telefonda:** Bir kez dokunmak tıklar, uzun basmak ya da iki parmakla dokunmak sağ tıklar. İki kez
 dokunup ikincisinde basılı tutmak sürükler, iki parmak kaydırır veya yakınlaştırır. Araç
@@ -71,8 +73,12 @@ Tam ekrandan çıkış: Shift + F11. Gelen dosyalar İndirilenler klasörüne ka
 
 - Parola ağdan hiç geçmez; her tahmin canlı bir bağlantı gerektirir. Art arda 5
   hatalı denemeden sonra bekleme süresi 30 saniyeden başlayıp katlanır.
-- Aktarıcı kimin kime bağlandığını ve trafik miktarını görür, içeriği göremez.
-  Aktarıcıya giden kayıt anahtarı şifresizdir: ağı dinleyen biri kimliğinizi
+- Aktarıcı (ortak ya da kendinizin) hangi cihazların bağlandığını ve trafik miktarını görür,
+  içeriği göremez. Kimliğinizi bilen biri, bağlantı denerken IP adresinizi öğrenebilir.
+- Riva Desk ağındaki kimlikler `api/kimlik.mjs` içinde `KIMLIK_ANAHTARI` ortam değişkeninden
+  hesaplanır, hiçbir kayıt tutulmaz. Bu değer sızarsa kimlikler taklit edilebilir, ama parola
+  bilinmeden oturum açılamaz ve okunamaz.
+- Kendi aktarıcınıza giden kayıt anahtarı şifresizdir: ağı dinleyen biri kimliğinizi
   üstlenebilir ama parolayı bilmeden bağlantıyı okuyamaz.
 - Bilgisayar kartlarındaki son görüntüler ayar klasöründe, yalnızca bağlanan bilgisayarda
   saklanır; Ayarlar'dan kapatınca silinir.
@@ -80,7 +86,7 @@ Tam ekrandan çıkış: Shift + F11. Gelen dosyalar İndirilenler klasörüne ka
 
 ## Sınırlar
 
-- Ses, uzaktan dosya indirme, P2P delik açma (NAT traversal) ve H.264 yok.
+- Ses, uzaktan dosya indirme ve H.264 yok.
 - Windows'ta yönetici pencereleri, UAC ve kilit ekranı kontrol edilemez.
 - macOS sürümü Linux'ta çapraz derlendi, gerçek bir Mac'te henüz denenmedi.
 - Wayland'da paylaşım için masaüstü ortamının uzak masaüstü desteği (GNOME 46 ile denendi)
@@ -118,6 +124,8 @@ Dağıtım paketleri Linux'ta üretilir. Her betiğin başında gerekenler yazar
 |---|---|
 | `src/proto.rs` | Mesajlar, çerçeveleme, adres çözümleme |
 | `src/crypto.rs` | Parolayla el sıkışma ve şifreli kanal |
+| `src/p2p.rs` | Riva Desk ağı: kimlikle doğrudan bağlantı (iroh) |
+| `api/kimlik.mjs` | Vercel'de çalışan kimlik hizmeti; `KIMLIK_ANAHTARI` (en az 32 karakter) ister |
 | `src/relay.rs` | Buluşma/aktarma sunucusu |
 | `aktarici/` | Aynı sunucunun ekran kitaplığı istemeyen tek dosyalık hali (`aktarici/build.sh`) |
 | `src/viewer.rs`, `src/clip.rs` | Bağlanan tarafın ağ kısmı, pano |

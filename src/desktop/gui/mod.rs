@@ -6,7 +6,7 @@ mod theme;
 
 use crate::config::{random_password, Config};
 use crate::host::{Host, RelayStatus};
-use crate::relay;
+use crate::p2p;
 use crate::platform::{self, KeepAwake};
 use crate::proto;
 use crate::viewer::Session;
@@ -61,7 +61,7 @@ pub fn run(rt: tokio::runtime::Handle, connect: Option<String>, password: String
     let host = Arc::new(Host::new(
         if fixed { cfg.fixed_password.clone() } else { random_password() },
         fixed && cfg.auto_accept,
-        relay::or_default(&cfg.relay),
+        p2p::or_builtin(&cfg.relay),
         cfg.direct,
     ));
     host.state.lock().unwrap().perms = cfg.perms;
@@ -249,7 +249,7 @@ impl App {
             &self.rt,
             addr,
             self.password.trim().to_string(),
-            relay::or_default(&self.cfg.relay),
+            p2p::or_builtin(&self.cfg.relay),
             proto::device_name(),
             move || wake.request_repaint(),
         );

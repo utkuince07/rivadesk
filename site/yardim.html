@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Riva Desk yardım</title>
-<meta name="claude:search" content="Riva Desk uzak masaüstü programının Türkçe yardım sayfası. Windows, macOS, Linux ve Android kurulumu, ilk bağlantı, internet için aktarıcı sunucu kurma, kısayollar ve sorun giderme adımlarını anlatır. Solda bölüm bağlantıları olan sade kılavuz.">
+<meta name="claude:search" content="Riva Desk uzak masaüstü programının Türkçe yardım sayfası. Windows, macOS, Linux ve Android kurulumu, ilk bağlantı, internet üzerinden kimlikle bağlanma, kısayollar ve sorun giderme adımlarını anlatır. Solda bölüm bağlantıları olan sade kılavuz.">
 <meta name="description" content="Riva Desk kurulumu, ilk bağlantı, internet üzerinden bağlanma ve sorun giderme.">
 <link rel="icon" href="varlik/simge.svg" type="image/svg+xml">
 <link rel="stylesheet" href="varlik/site.css">
@@ -39,11 +39,13 @@
       <p>Linux'ta Wayland oturumu varsa sistem ayrıca neyin paylaşılacağını sorar. Fareyi kullanabilmek için o pencerede uzaktan etkileşimi de açın.</p>
     </section>
     <section id="internet"><h2>İnternet üzerinden bağlanma</h2>
-      <p>Farklı ağlardaki cihazlar bir aktarıcı sunucuda buluşur. Sunucu yalnızca şifreli veriyi iletir. İnternetten ulaşılabilen küçük bir Linux sunucusu yeterlidir.</p>
-      <ol><li>Sunucuda şu komutu çalıştırın. Aktarıcıyı kurar ve sunucu her açıldığında başlatır:</li></ol>
+      <p>Ayar gerekmez. Program internete bağlanınca ana ekrandaki mavi kartta 9 haneli kimliğiniz görünür.</p>
+      <ol><li>Karşı taraf size kimliğini ve parolasını göndersin. “Daveti kopyala” ikisini de tek mesajda hazırlar.</li><li>Kimliği ve parolayı yazıp Bağlan'a basın.</li><li>Karşı taraf “Kabul et” deyince ekran açılır.</li></ol>
+      <p>Cihazlar çoğunlukla doğrudan birbirine bağlanır. Ağ buna izin vermezse şifreli veri ortak bir aktarıcıdan geçer. Ortak aktarıcının hızı düşüktür: görüntü belirgin biçimde yavaşlar ve program bunu ekranda bildirir. Böyle bir durumda kaliteyi Hızlı yapın ya da cihazlardan birini başka bir ağa, örneğin telefonun internetine bağlayın. Aktarıcı içeriği göremez, ancak cihazların IP adreslerini ve aktarılan veri miktarını görür. Bu aktarıcıları iroh adlı açık kaynak projenin ekibi (n0.computer) işletir.</p>
+      <h3>Kendi aktarıcınız (isteğe bağlı)</h3>
+      <p>Bir Linux sunucunuz varsa bütün trafiği kendi sunucunuzdan geçirebilirsiniz. Sunucuda şu komutu çalıştırın:</p>
       <pre><code>curl -fsSL https://rivadesk.vercel.app/kur.sh | sudo bash</code></pre>
-      <p>Sunucu sağlayıcınızın ayrı bir güvenlik duvarı varsa panelinden TCP 7419 numaralı kapıyı açın. Aynı komut sonradan güncelleme için de kullanılır.</p>
-      <p>Sonra her cihazda sunucunun adresini Ayarlar'daki “Aktarıcı sunucu” alanına yazın. Bilgisayarlar 9 haneli birer kimlik alır; artık adres yerine bu kimlik yazılır. Sunucudaki <code>/var/lib/rivadesk</code> klasörünü silmeyin, silinirse kimlikler değişir.</p>
+      <p>TCP 7419 numaralı kapıyı açın ve sunucunun adresini her cihazda Ayarlar'daki “Aktarıcı sunucu” alanına yazın. Bilgisayarlar o sunucuda yeni birer kimlik alır. Sunucudaki <code>/var/lib/rivadesk</code> klasörünü silmeyin, silinirse kimlikler değişir.</p>
     </section>
     <section id="onaysiz"><h2>Kendi bilgisayarınıza onaysız bağlanma</h2>
       <p>Başında kimsenin olmadığı bir bilgisayar için Ayarlar'dan sabit parola belirleyin, onay istemeden kabul etmeyi ve sistemle birlikte başlatmayı açın. Uzun ve başka yerde kullanmadığınız bir parola seçin: bilen herkes bağlanabilir.</p>

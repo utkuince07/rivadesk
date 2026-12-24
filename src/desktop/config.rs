@@ -8,10 +8,11 @@ use std::path::PathBuf;
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Config {
-    /// Aktarıcı adresi; boşsa yalnızca doğrudan IP bağlantısı çalışır.
+    /// Kullanıcının kendi aktarıcısı; boşsa Riva Desk ağı (`p2p`).
     pub relay: String,
     /// Yerel ağdan doğrudan bağlantı kabul et.
     pub direct: bool,
+    /// Kendi aktarıcısındaki kimlik; Riva Desk ağındaki `ag-kimligi.json` içindedir.
     pub id: Option<u32>,
     /// Kimliğin sahipliğini aktarıcıya kanıtlayan gizli değer.
     pub token: [u8; 32],
@@ -149,19 +150,7 @@ impl Config {
     }
 
     pub fn save(&self) -> Result<()> {
-        let p = path()?;
-        if let Some(d) = p.parent() {
-            std::fs::create_dir_all(d)?;
-        }
-        // Önce geçici dosyaya yaz: yarım kalan yazma ayarları bozmasın.
-        let tmp = p.with_extension("tmp");
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        std::io::Write::write_all(&mut o.open(&tmp)?, &serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(&tmp, &p)?;
-        Ok(())
+        write_private(&path()?, &serde_json::to_vec_pretty(self)?)
     }
 
     pub fn remember(&mut self, address: &str, name: &str, os: &str) {
@@ -183,6 +172,34 @@ impl Config {
             keep
         });
     }
+}
+
+fn write_private(p: &std::path::Path, data: &[u8]) -> Result<()> {
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    // Önce geçici dosyaya yaz: yarım kalan yazma ayarları bozmasın.
+    let tmp = p.with_extension("tmp");
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    std::io::Write::write_all(&mut o.open(&tmp)?, data)?;
+    std::fs::rename(&tmp, p)?;
+    Ok(())
+}
+
+/// Riva Desk ağındaki kimlik. İlk çağrıda alınır; sonra kimlik hizmetine gerek kalmaz.
+/// Ayarlardan ayrı dosyadadır ki ayar yazan arayüzle çakışmasın.
+pub async fn network_identity() -> Result<crate::p2p::Identity> {
+    let p = path()?.with_file_name("ag-kimligi.json");
+    if let Some(me) = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+        return Ok(me);
+    }
+    // Belirteç özel aktarıcıya gönderilenle aynı olmamalı: o sunucu kimliği ele geçirebilirdi.
+    let me = crate::p2p::register(&rand::random()).await?;
+    write_private(&p, &serde_json::to_vec_pretty(&me)?)?;
+    Ok(me)
 }
 
 pub fn now() -> u64 {

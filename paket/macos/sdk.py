@@ -31,10 +31,29 @@ LIBS = {
     "objc": "libobjc.A.dylib", "iconv": "libiconv.2.dylib",
 }
 
+# Bağımlılıkların C kodunun (ring, blake3) istediği başlıklar; ötekiler clang ile gelir.
+HEADERS = {
+    "TargetConditionals.h": "".join(
+        f"#define {name} {value}\n" for name, value in {
+            "TARGET_OS_MAC": 1, "TARGET_OS_OSX": 1, "TARGET_OS_IPHONE": 0, "TARGET_OS_IOS": 0,
+            "TARGET_OS_TV": 0, "TARGET_OS_WATCH": 0, "TARGET_OS_VISION": 0, "TARGET_OS_SIMULATOR": 0,
+        }.items()
+    ),
+    "assert.h": "#define assert(x) ((void)0)\n#define static_assert _Static_assert\n",
+    "stdlib.h": "#include <stddef.h>\nvoid abort(void) __attribute__((noreturn));\n",
+    "string.h": "#include <stddef.h>\nvoid *memcpy(void *, const void *, size_t);\n"
+    "void *memmove(void *, const void *, size_t);\nvoid *memset(void *, int, size_t);\n"
+    "int memcmp(const void *, const void *, size_t);\nsize_t strlen(const char *);\n",
+}
+
 
 def main(out: pathlib.Path) -> None:
     lib = out / "usr/lib"
     lib.mkdir(parents=True, exist_ok=True)
+    include = out / "usr/include"
+    include.mkdir(exist_ok=True)
+    for name, text in HEADERS.items():
+        (include / name).write_text("#pragma once\n" + text)
     table = pathlib.Path(__file__).with_name("simgeler.txt").read_text().splitlines()
     symbols = [line.split() for line in table if line and not line.startswith("#")]
     for name, real in LIBS.items():

@@ -284,3 +284,41 @@ async fn resume_replaces_a_stale_session() {
     let (mut r2, _w2) = open(Some(info.resume)).await;
     assert!(matches!(r2.recv().await.unwrap(), ToViewer::Accepted(_)));
 }
+
+/// Riva Desk ağı: aynı makinede, dış sunucu olmadan.
+#[tokio::test(flavor = "multi_thread")]
+async fn session_over_p2p() {
+    use rivadesk::{crypto::handshake_viewer, p2p};
+    let bare = || iroh::Endpoint::builder(iroh::endpoint::presets::Minimal).relay_mode(iroh::RelayMode::Disabled);
+    let me = p2p::Identity { id: 123_456_789, key: rand::random() };
+    let ep = p2p::listen_on(bare(), &me).await.unwrap();
+    let mut to = iroh::EndpointAddr::new(ep.id());
+    let port = ep.bound_sockets().iter().find(|a| a.is_ipv4()).unwrap().port();
+    to.addrs.insert(iroh::TransportAddr::Ip(([127, 0, 0, 1], port).into()));
+    let (h, _i) = host(false, String::new());
+    tokio::spawn(h.clone().serve_p2p(ep, me.id));
+
+    let (r, w) = p2p::dial_on(bare(), to.clone()).await.unwrap();
+    let wrong = handshake_viewer(r, w, "yanlis").await.err().unwrap();
+    assert_eq!(wrong.to_string(), "Parola yanlış");
+
+    for answer in [false, true] {
+        let (r, w) = p2p::dial_on(bare(), to.clone()).await.unwrap();
+        let (mut r, mut w) = handshake_viewer(r, w, "dogru-parola").await.unwrap();
+        w.send(&ToHost::Hello { version: VERSION, name: "x".into(), resume: None }).await.unwrap();
+        let req = until("istek", || h.state.lock().unwrap().request.take()).await;
+        assert_eq!(req.address, "internet üzerinden");
+        req.reply.send(answer).unwrap();
+        let first = r.recv().await.unwrap();
+        if !answer {
+            // Bağlantı kapanırken son mesaj kaybolmamalı.
+            assert!(matches!(first, ToViewer::Rejected(_)));
+            continue;
+        }
+        assert!(matches!(first, ToViewer::Accepted(_)));
+        while !matches!(r.recv().await.unwrap(), ToViewer::FrameEnd(_)) {}
+        h.disconnect();
+        while !matches!(r.recv().await.unwrap(), ToViewer::Rejected(_)) {}
+    }
+    until("oturum kapanışı", || h.state.lock().unwrap().active.is_none().then_some(())).await;
+}
