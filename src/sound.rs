@@ -206,16 +206,78 @@ mod device {
     }
 }
 
+/// Ses akışının bildirdiği sorun.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+struct Trouble {
+    /// Akış artık işe yaramaz; aygıt yeniden açılmalı. Değilse akış sürüyor demektir.
+    fatal: bool,
+    text: String,
+}
+
+/// Akışı `stop` olana dek açık tutar: aygıt değişince ya da kapanınca yenisini açar. Üst üste
+/// `TRIES` kez olmazsa son nedeni döndürür. `open` aldığı ucu akışla birlikte bırakmalıdır.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+fn keep_open<S>(
+    stop: &std::sync::atomic::AtomicBool,
+    pause: std::time::Duration,
+    mut open: impl FnMut(std::sync::mpsc::Sender<Trouble>) -> Result<S>,
+) -> Result<()> {
+    use std::sync::{atomic::Ordering::Relaxed, mpsc};
+    use std::time::{Duration, Instant};
+    const TRIES: u32 = 5;
+    let mut failures = 0;
+    loop {
+        let start = Instant::now();
+        let (tx, rx) = mpsc::channel();
+        let why = match open(tx) {
+            Ok(_stream) => {
+                let mut last = "ses aygıtı durdu".to_string();
+                loop {
+                    if stop.load(Relaxed) {
+                        return Ok(());
+                    }
+                    match rx.recv_timeout(Duration::from_millis(100)) {
+                        Ok(t) => {
+                            last = t.text;
+                            if t.fatal {
+                                break;
+                            }
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+                anyhow::anyhow!(last)
+            }
+            Err(e) => e,
+        };
+        if start.elapsed() > Duration::from_secs(10) {
+            failures = 0;
+        }
+        failures += 1;
+        eprintln!("ses: {why:#}");
+        if failures == TRIES {
+            return Err(why);
+        }
+        std::thread::sleep(pause * failures);
+        if stop.load(Relaxed) {
+            return Ok(());
+        }
+    }
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 mod device {
     use super::*;
-    use anyhow::{anyhow, Context};
+    use anyhow::Context;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::mpsc::Receiver;
+    use std::sync::mpsc::{Receiver, Sender};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
+
+    const PAUSE: Duration = Duration::from_millis(250);
 
     fn output() -> Result<(cpal::Device, cpal::SupportedStreamConfig)> {
         let d = cpal::default_host().default_output_device().context("ses çıkışı yok")?;
@@ -224,85 +286,105 @@ mod device {
         Ok((d, c))
     }
 
+    /// Kısa atlama (`Xrun`) gibi uyarılarda akış sürer; onlar için ses kesilmez. Akışı bitiren
+    /// öbür hatalarda cpal bu işlevi bırakır, `keep_open` bunu görür.
+    fn report(tx: Sender<Trouble>) -> impl FnMut(cpal::Error) + Send + 'static {
+        use cpal::ErrorKind::*;
+        move |e| {
+            let fatal = matches!(e.kind(), DeviceNotAvailable | StreamInvalidated | HostUnavailable);
+            let _ = tx.send(Trouble { fatal, text: e.to_string() });
+        }
+    }
+
     /// `stop` olana dek çalınan sesi blok blok verir.
-    pub fn capture(stop: &AtomicBool, mut out: impl FnMut(&[i16]) + Send + 'static) -> Result<()> {
+    pub fn capture(stop: &AtomicBool, out: impl FnMut(&[i16]) + Send + 'static) -> Result<()> {
         if cfg!(target_os = "macos") {
             anyhow::bail!("macOS çalınan sesin paylaşılmasına izin vermiyor");
         }
-        // Windows'ta çıkış aygıtından açılan giriş akışı, çalınan sesin kendisidir (loopback).
-        let (d, c) = output()?;
-        let channels = c.channels() as usize;
-        let mut conv = Convert::new(c.sample_rate(), RATE);
-        let mut pcm = Vec::with_capacity(BLOCK * 4);
-        let failed = Arc::new(AtomicBool::new(false));
-        let f = failed.clone();
-        let s = d.build_input_stream(
-            c.config(),
-            move |data: &[f32], _: &_| {
-                let frames = data.chunks_exact(channels).map(|f| [f[0], f[1.min(channels - 1)]]);
-                conv.push(frames, |f| pcm.extend(f.map(|v| (v.clamp(-1.0, 1.0) * 32767.0) as i16)));
-                while pcm.len() >= BLOCK * 2 {
-                    out(&pcm[..BLOCK * 2]);
-                    pcm.drain(..BLOCK * 2);
-                }
-            },
-            move |e| {
-                eprintln!("ses: {e}");
-                f.store(true, Ordering::Relaxed);
-            },
-            None,
-        )?;
-        s.play()?;
-        while !stop.load(Ordering::Relaxed) {
-            if failed.load(Ordering::Relaxed) {
-                return Err(anyhow!("ses aygıtı değişti ya da kapandı"));
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        Ok(())
+        let out = Arc::new(Mutex::new(out));
+        keep_open(stop, PAUSE, |tx| {
+            // Windows'ta çıkış aygıtından açılan giriş akışı, çalınan sesin kendisidir (loopback).
+            let (d, c) = output()?;
+            let channels = c.channels() as usize;
+            let mut conv = Convert::new(c.sample_rate(), RATE);
+            let mut pcm = Vec::with_capacity(BLOCK * 4);
+            let out = out.clone();
+            let s = d.build_input_stream(
+                c.config(),
+                move |data: &[f32], _: &_| {
+                    let frames = data.chunks_exact(channels).map(|f| [f[0], f[1.min(channels - 1)]]);
+                    conv.push(frames, |f| pcm.extend(f.map(|v| (v.clamp(-1.0, 1.0) * 32767.0) as i16)));
+                    while pcm.len() >= BLOCK * 2 {
+                        (out.lock().unwrap())(&pcm[..BLOCK * 2]);
+                        pcm.drain(..BLOCK * 2);
+                    }
+                },
+                report(tx),
+                None,
+            )?;
+            s.play()?;
+            Ok(s)
+        })
     }
 
     /// Kanal kapanana dek gelen parçaları çalar.
     pub fn play(rx: Receiver<Vec<i16>>) -> Result<()> {
         let Ok(first) = rx.recv() else { return Ok(()) };
-        let (d, c) = output()?;
-        let (channels, rate) = (c.channels() as usize, c.sample_rate());
+        // 48 kHz; aygıtın hızına, aygıt değişebildiği için çalarken çevrilir.
         let queue = Arc::new(Mutex::new(VecDeque::<[f32; 2]>::new()));
-        let q = queue.clone();
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let speaker = scope.spawn(|| keep_open(&stop, PAUSE, |tx| speaker(queue.clone(), tx)));
+            let mut next = Some(first);
+            while let Some(pcm) = next.take() {
+                if speaker.is_finished() {
+                    break;
+                }
+                let mut q = queue.lock().unwrap();
+                q.extend(pcm.chunks_exact(2).map(|p| [p[0] as f32 / 32768.0, p[1] as f32 / 32768.0]));
+                // Hat takılıp açılınca biriken ses atlanır, gecikme kalıcı olmaz.
+                if q.len() > RATE as usize / 4 {
+                    let n = q.len() - RATE as usize / 10;
+                    q.drain(..n);
+                }
+                drop(q);
+                next = rx.recv().ok();
+            }
+            stop.store(true, Ordering::Relaxed);
+            speaker.join().unwrap_or(Ok(()))
+        })
+    }
+
+    fn speaker(queue: Arc<Mutex<VecDeque<[f32; 2]>>>, tx: Sender<Trouble>) -> Result<cpal::Stream> {
+        let (d, c) = output()?;
+        let channels = c.channels() as usize;
+        let mut conv = Convert::new(RATE, c.sample_rate());
         let mut ready = false;
+        let mut done = VecDeque::new();
         let s = d.build_output_stream(
             c.config(),
             move |data: &mut [f32], _: &_| {
-                let mut q = q.lock().unwrap();
+                let mut q = queue.lock().unwrap();
                 // Boşalınca yeniden 60 ms birikmesi beklenir: tek uzun boşluk, sürekli çıtırtıdan iyidir.
-                ready = (ready && !q.is_empty()) || q.len() > rate as usize * 60 / 1000;
+                ready |= q.len() > RATE as usize * 60 / 1000;
                 for f in data.chunks_exact_mut(channels) {
-                    let v = if ready { q.pop_front().unwrap_or_default() } else { [0.0; 2] };
+                    while ready && done.is_empty() {
+                        match q.pop_front() {
+                            Some(v) => conv.push([v].into_iter(), |v| done.push_back(v)),
+                            None => ready = false,
+                        }
+                    }
+                    let v = done.pop_front().unwrap_or_default();
                     f.fill(0.0);
                     f[0] = v[0];
                     f[1.min(channels - 1)] = v[1];
                 }
             },
-            |e| eprintln!("ses: {e}"),
+            report(tx),
             None,
         )?;
         s.play()?;
-        let mut conv = Convert::new(RATE, rate);
-        let mut next = Some(first);
-        while let Some(pcm) = next.take() {
-            let mut q = queue.lock().unwrap();
-            conv.push(pcm.chunks_exact(2).map(|p| [p[0] as f32 / 32768.0, p[1] as f32 / 32768.0]), |f| q.push_back(f));
-            // Hat takılıp açılınca biriken ses atlanır, gecikme kalıcı olmaz.
-            let extra = q.len().saturating_sub(rate as usize / 4);
-            if extra > 0 {
-                let keep = rate as usize / 10;
-                let n = q.len() - keep;
-                q.drain(..n);
-            }
-            drop(q);
-            next = rx.recv().ok();
-        }
-        Ok(())
+        Ok(s)
     }
 }
 
@@ -346,5 +428,34 @@ mod tests {
         assert!(out.len().abs_diff(44_100) <= 1, "{}", out.len());
         let rises = out.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
         assert!(rises.abs_diff(440) <= 1, "{rises} Hz");
+    }
+
+    #[test]
+    fn sound_survives_warnings_and_device_changes() {
+        use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+        use std::time::Duration;
+        let (stop, ms) = (AtomicBool::new(false), Duration::from_millis(1));
+        let trouble = |fatal| Trouble { fatal, text: format!("neden {fatal}") };
+        // Uyarı akışı kapatmaz, aygıt değişince yenisi açılır.
+        let mut opened = 0;
+        let r = keep_open(&stop, ms, |tx| {
+            opened += 1;
+            tx.send(trouble(opened < 3)).unwrap();
+            if opened == 3 {
+                stop.store(true, Relaxed);
+            }
+            Ok(tx)
+        });
+        assert!(r.is_ok() && opened == 3);
+        // Düzelmeyen aygıtta sonsuza dek denenmez, asıl neden söylenir.
+        stop.store(false, Relaxed);
+        let mut opened = 0;
+        let r = keep_open(&stop, ms, |tx| {
+            opened += 1;
+            // Ucun bırakılması akışın kendiliğinden bittiği anlamına gelir.
+            tx.send(trouble(false)).unwrap();
+            Ok(())
+        });
+        assert_eq!((r.unwrap_err().to_string().as_str(), opened), ("neden false", 5));
     }
 }

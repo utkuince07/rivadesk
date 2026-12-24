@@ -1,5 +1,13 @@
 [
  {
+  "surum": "0.7.1",
+  "tarih": "2026-12-25",
+  "notlar": [
+   "Windows bilgisayarın sesi açılınca çıkan \"ses aygıtı değişti ya da kapandı\" hatası düzeltildi",
+   "Kulaklık takılınca ya da ses çıkışı değişince ses kendiliğinden yeni aygıttan sürer"
+  ]
+ },
+ {
   "surum": "0.7.0",
   "tarih": "2026-12-24",
   "notlar": [

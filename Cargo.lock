@@ -5279,7 +5279,7 @@ dependencies = [
 
 [[package]]
 name = "rivadesk"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "arboard",
