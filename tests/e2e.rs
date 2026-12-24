@@ -15,10 +15,10 @@ impl ScreenSource for FakeScreen {
     fn monitors(&mut self) -> anyhow::Result<Vec<String>> {
         Ok(vec!["1".into(), "2".into()])
     }
-    fn grab(&mut self, monitor: usize) -> anyhow::Result<Shot> {
+    fn grab(&mut self, monitor: usize, _: Vec<u8>) -> anyhow::Result<Option<Shot>> {
         let (w, h) = [(300, 200), (100, 50)][monitor];
-        let rgba = [200, 30, 30, 255].repeat((w * h) as usize);
-        Ok(Shot { w, h, rgba, geometry: Geometry { x: 0, y: 0, w, h } })
+        let px = [200, 30, 30, 255].repeat((w * h) as usize);
+        Ok(Some(Shot { w, h, px, bgra: false, geometry: Geometry { x: 0, y: 0, w, h } }))
     }
 }
 

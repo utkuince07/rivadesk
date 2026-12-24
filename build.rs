@@ -1,5 +1,25 @@
-//! Windows .exe dosyasına simge, sürüm bilgisi ve DPI bildirimi ekler.
+//! Video kitaplığını bağlar; Windows .exe dosyasına simge, sürüm bilgisi ve DPI bildirimi ekler.
+use std::{env, path::Path, process::Command};
+
+/// libvpx hedef başına bir kez derlenir (bkz. paket/vpx/build.sh).
+fn vpx() {
+    let root = env::var("CARGO_MANIFEST_DIR").unwrap();
+    let target = env::var("TARGET").unwrap();
+    println!("cargo:rerun-if-changed=paket/vpx/build.sh");
+    println!("cargo:rerun-if-changed=src/video/rv.c");
+    let dir = Path::new(&root).join("target/vpx").join(&target);
+    let ok = Command::new("bash").arg("paket/vpx/build.sh").arg(&target).current_dir(&root).status();
+    assert!(ok.is_ok_and(|s| s.success()), "libvpx derlenemedi, bkz. paket/vpx/build.sh");
+    println!("cargo:rerun-if-changed={}", dir.join("libvpx.a").display());
+    println!("cargo:rustc-link-search=native={}", dir.display());
+    println!("cargo:rustc-link-lib=static=vpx");
+    if matches!(env::var("CARGO_CFG_TARGET_OS").as_deref(), Ok("linux" | "android")) {
+        println!("cargo:rustc-link-lib=m");
+    }
+}
+
 fn main() {
+    vpx();
     println!("cargo:rerun-if-changed=assets");
     println!("cargo:rerun-if-changed=build.rs");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {

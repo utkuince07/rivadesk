@@ -34,6 +34,8 @@ def bundle(program: pathlib.Path, app: pathlib.Path) -> None:
     plist = (ROOT / "paket/macos/Info.plist").read_text().replace("@SURUM@", version)
     (app / "Contents/Info.plist").write_text(plist)
     (app / "Contents/PkgInfo").write_text("APPL????")
+    for lic in pathlib.Path("assets").glob("*LICENSE.txt"):
+        shutil.copy(lic, app / "Contents/Resources" / lic.name)
     (app / "Contents/Resources/rivadesk.icns").write_bytes(icns())
     target = app / "Contents/MacOS/rivadesk"
     shutil.copy(program, target)

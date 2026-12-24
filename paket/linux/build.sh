@@ -18,7 +18,7 @@ for n in 16 32 48 64 128 256 512; do
     install -Dm644 "assets/icons/$n.png" "$R/usr/share/icons/hicolor/${n}x$n/apps/rivadesk.png"
 done
 install -Dm644 assets/icon.svg "$R/usr/share/icons/hicolor/scalable/apps/rivadesk.svg"
-install -m644 assets/Inter-LICENSE.txt assets/Phosphor-LICENSE.txt "$R/usr/share/doc/rivadesk/"
+install -m644 assets/*LICENSE.txt "$R/usr/share/doc/rivadesk/"
 
 # --- .deb ---
 D=$O/deb; cp -r "$R" "$D"; mkdir -p "$D/DEBIAN"

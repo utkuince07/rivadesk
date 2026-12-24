@@ -5038,7 +5038,7 @@ dependencies = [
 
 [[package]]
 name = "rivadesk"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -5055,6 +5055,7 @@ dependencies = [
  "iroh",
  "jni 0.21.1",
  "jpeg-encoder",
+ "libc",
  "pipewire",
  "pollster 1.0.3",
  "postcard",
@@ -5067,8 +5068,10 @@ dependencies = [
  "sha2 0.10.9",
  "spake2",
  "tokio",
+ "windows 0.101.0",
  "winresource",
  "xcap",
+ "xcb",
  "xkeysym",
  "zune-jpeg",
 ]

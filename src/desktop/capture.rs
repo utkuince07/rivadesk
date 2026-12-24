@@ -1,5 +1,6 @@
 //! Ekran yakalama ve değişen bölgelerin JPEG olarak kodlanması.
 use crate::proto::{Quality, ToViewer};
+use crate::video::Encoder as Video;
 use anyhow::{Context, Result};
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 use rayon::prelude::*;
@@ -17,13 +18,16 @@ pub struct Geometry {
 pub struct Shot {
     pub w: u32,
     pub h: u32,
-    pub rgba: Vec<u8>,
+    pub px: Vec<u8>,
+    /// Piksel sırası: BGRA ya da RGBA.
+    pub bgra: bool,
     pub geometry: Geometry,
 }
 
 pub trait ScreenSource {
     fn monitors(&mut self) -> Result<Vec<String>>;
-    fn grab(&mut self, monitor: usize) -> Result<Shot>;
+    /// Son çağrıdan beri ekran değişmediyse `None` dönebilir. `buf`: yeniden kullanılabilecek bellek.
+    fn grab(&mut self, monitor: usize, buf: Vec<u8>) -> Result<Option<Shot>>;
 }
 
 /// Bu oturumda çalışan ekran kaynağı.
@@ -35,7 +39,7 @@ pub fn open() -> Result<Box<dyn ScreenSource>> {
             Err(e) => {
                 // Uzaktan denetim portalı olmayan ortamlar (ör. Sway) ekranı yine de verebilir.
                 let mut s = RealScreen::default();
-                if crate::wayland::unavailable(&e) && s.grab(0).is_ok() {
+                if crate::wayland::unavailable(&e) && s.grab(0, vec![]).is_ok() {
                     return Ok(Box::new(s));
                 }
                 return Err(e);
@@ -45,19 +49,35 @@ pub fn open() -> Result<Box<dyn ScreenSource>> {
     Ok(Box::<RealScreen>::default())
 }
 
+#[cfg(windows)]
+use crate::dxgi::Fast;
+#[cfg(target_os = "linux")]
+use crate::x11::Fast;
+
 /// Gerçek ekran.
 #[derive(Default)]
 pub struct RealScreen {
-    list: Vec<xcap::Monitor>,
+    list: Vec<(xcap::Monitor, Geometry)>,
     refreshed: Option<Instant>,
+    #[cfg(not(target_os = "macos"))]
+    fast: Option<Fast>,
+    /// Hızlı yol açılamadıysa yeniden denenecek zaman.
+    #[cfg(not(target_os = "macos"))]
+    retry: Option<Instant>,
+    #[cfg(not(target_os = "macos"))]
+    failures: u32,
 }
 
 impl RealScreen {
     fn refresh(&mut self) -> Result<()> {
         // Çözünürlük ve monitör değişikliklerini yakalamak için ara sıra yenile.
         if self.refreshed.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
-            self.list = xcap::Monitor::all().context("monitörler listelenemedi")?;
-            self.list.sort_by_key(|m| !m.is_primary().unwrap_or(false));
+            let mut all = xcap::Monitor::all().context("monitörler listelenemedi")?;
+            all.sort_by_key(|m| !m.is_primary().unwrap_or(false));
+            let place = |m: &xcap::Monitor| {
+                Ok::<_, xcap::XCapError>(Geometry { x: m.x()?, y: m.y()?, w: m.width()?, h: m.height()? })
+            };
+            self.list = all.into_iter().map(|m| place(&m).map(|g| (m, g))).collect::<Result<_, _>>()?;
             self.refreshed = Some(Instant::now());
         }
         Ok(())
@@ -71,28 +91,51 @@ impl ScreenSource for RealScreen {
             .list
             .iter()
             .enumerate()
-            .map(|(i, m)| {
-                let (w, h) = (m.width().unwrap_or(0), m.height().unwrap_or(0));
-                format!("{}: {w}×{h}", i + 1)
-            })
+            .map(|(i, (_, g))| format!("{}: {}×{}", i + 1, g.w, g.h))
             .collect())
     }
 
-    fn grab(&mut self, monitor: usize) -> Result<Shot> {
+    fn grab(&mut self, monitor: usize, buf: Vec<u8>) -> Result<Option<Shot>> {
         self.refresh()?;
-        let m = self.list.get(monitor).or(self.list.first()).context("monitör bulunamadı")?;
-        let r = m.capture_image().context("ekran yakalanamadı").and_then(|img| {
-            Ok(Shot {
-                w: img.width(),
-                h: img.height(),
-                rgba: img.into_raw(),
-                geometry: Geometry { x: m.x()?, y: m.y()?, w: m.width()?, h: m.height()? },
-            })
+        let (m, g) = self.list.get(monitor).or(self.list.first()).context("monitör bulunamadı")?;
+        let g = *g;
+        #[cfg(not(target_os = "macos"))]
+        if self.retry.is_none_or(|t| t < Instant::now()) {
+            let fast = match self.fast.take() {
+                Some(f) => Ok(f),
+                #[cfg(target_os = "linux")]
+                None if crate::wayland::active() => Err(anyhow::anyhow!("Wayland")),
+                None => Fast::open(g),
+            };
+            match fast.and_then(|mut f| f.grab(g, buf).map(|s| (f, s))) {
+                Ok((f, shot)) => {
+                    self.fast = Some(f);
+                    self.failures = 0;
+                    return Ok(shot);
+                }
+                // Ekran düzeni değişmiş olabilir; bu kareyi yavaş yoldan al, sonra yeniden dene.
+                Err(e) => {
+                    if self.retry.is_none() {
+                        eprintln!("hızlı ekran yakalama: {e:#}");
+                    }
+                    self.retry = Some(Instant::now() + Duration::from_secs(1 << self.failures.min(5)));
+                    self.failures += 1;
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        drop(buf);
+        let shot = m.capture_image().context("ekran yakalanamadı").map(|img| Shot {
+            w: img.width(),
+            h: img.height(),
+            px: img.into_raw(),
+            bgra: false,
+            geometry: g,
         });
-        if r.is_err() {
+        if shot.is_err() {
             self.refreshed = None;
         }
-        r
+        shot.map(Some)
     }
 }
 
@@ -108,101 +151,185 @@ struct Region {
     h: usize,
 }
 
-/// Önceki kareyi tutar ve yalnızca farkları kodlar.
+/// Önceki kareyi tutar ve yalnızca farkları kodlar: küçük değişiklikler JPEG, büyükler VP9.
 pub struct FrameEncoder {
     prev: Vec<u8>,
+    bgra: bool,
     w: usize,
     h: usize,
-    /// Düşük kaliteyle gönderilmiş, ekran durulunca keskinleştirilecek karolar.
+    /// Düşük kaliteyle gönderilmiş, durulunca keskinleştirilecek karolar ve son değişme anları.
     blurry: Vec<bool>,
-    last_change: Instant,
-    pub quality: Quality,
+    changed: Vec<Instant>,
+    video: Option<Video>,
+    /// Kodlayıcının YUV kopyasında eskimiş karo satırları.
+    stale: Vec<bool>,
+    video_ok: bool,
+    /// Değişmese de tamamı gönderilecek.
+    resend: bool,
+    quality: Quality,
+    /// Artık kullanılmayan kare belleği.
+    pub spare: Vec<u8>,
 }
 
 const SETTLE: Duration = Duration::from_millis(350);
+/// Karşılaştırma için kabaca JPEG boyutları (bayt).
+const TILE_BYTES: usize = 500;
+const SHARP_TILE_BYTES: usize = 2000;
 
 impl FrameEncoder {
-    pub fn new(quality: Quality) -> Self {
+    /// `video`: karşı taraf VP9 çözebiliyor.
+    pub fn new(quality: Quality, video: bool) -> Self {
         Self {
             prev: vec![],
+            bgra: false,
             w: 0,
             h: 0,
             blurry: vec![],
-            last_change: Instant::now(),
+            changed: vec![],
+            video: None,
+            stale: vec![],
+            video_ok: video,
+            resend: false,
             quality,
+            spare: vec![],
         }
     }
 
     /// Bir sonraki karede ekranın tamamını yeniden gönder.
     pub fn reset(&mut self) {
-        self.w = 0;
+        self.resend = true;
     }
 
-    /// Gönderilecek mesajlar; değişiklik yoksa boş.
-    pub fn encode(&mut self, shot: Shot) -> Result<Vec<ToViewer>> {
-        let (w, h) = (shot.w as usize, shot.h as usize);
-        anyhow::ensure!(w > 0 && h > 0 && shot.rgba.len() == w * h * 4, "geçersiz kare");
-        let (cols, rows) = (w.div_ceil(TILE), h.div_ceil(TILE));
+    pub fn set_quality(&mut self, q: Quality) {
+        self.quality = q;
+        self.video = None;
+        self.reset();
+    }
+
+    /// Gönderilecek mesajlar; değişiklik yoksa boş. `shot`: `None` ise ekran aynı.
+    /// `kbps`: hattın şu an taşıdığı hız.
+    pub fn encode(&mut self, shot: Option<Shot>, kbps: u32) -> Result<Vec<ToViewer>> {
+        let now = Instant::now();
         let mut out = vec![];
-        let full = (w, h) != (self.w, self.h);
-        let dirty: Vec<bool> = if full {
-            (self.w, self.h) = (w, h);
-            self.blurry = vec![false; cols * rows];
-            out.push(ToViewer::Resize { w: shot.w, h: shot.h });
-            vec![true; cols * rows]
-        } else {
-            diff(&self.prev, &shot.rgba, w, h)
-        };
-        self.prev = shot.rgba;
-
-        let (fast_q, sharp) = match self.quality {
-            Quality::Fast => (40, 75),
-            Quality::Balanced => (65, 92),
-            Quality::Best => (92, 92),
-        };
-        let (mask, q) = if dirty.contains(&true) {
-            self.last_change = Instant::now();
-            if fast_q != sharp {
-                self.blurry.iter_mut().zip(&dirty).for_each(|(b, d)| *b |= d);
+        let dirty = match shot {
+            Some(shot) => {
+                let (w, h) = (shot.w as usize, shot.h as usize);
+                anyhow::ensure!(w > 0 && h > 0 && shot.px.len() == w * h * 4, "geçersiz kare");
+                let full = (w, h, shot.bgra) != (self.w, self.h, self.bgra);
+                let old = std::mem::replace(&mut self.prev, shot.px);
+                let tiles = w.div_ceil(TILE) * h.div_ceil(TILE);
+                let dirty = if full {
+                    if (w, h) != (self.w, self.h) {
+                        out.push(ToViewer::Resize { w: shot.w, h: shot.h });
+                        self.video = None;
+                    }
+                    (self.w, self.h, self.bgra) = (w, h, shot.bgra);
+                    self.blurry = vec![false; tiles];
+                    self.changed = vec![now; tiles];
+                    vec![true; tiles]
+                } else {
+                    diff(&old, &self.prev, w, h)
+                };
+                self.spare = old;
+                dirty
             }
-            (dirty, fast_q)
-        } else if self.last_change.elapsed() > SETTLE && self.blurry.contains(&true) {
-            let n = self.blurry.len();
-            (std::mem::replace(&mut self.blurry, vec![false; n]), sharp)
-        } else {
-            return Ok(out);
+            None => vec![false; self.blurry.len()],
         };
+        // Ekran aynı olsa da tamamı istenmiş olabilir (ör. kalite değişti).
+        let all = std::mem::take(&mut self.resend);
+        let dirty = if all { vec![true; dirty.len()] } else { dirty };
+        let (cols, rows) = (self.w.div_ceil(TILE), self.h.div_ceil(TILE));
+        if cols == 0 {
+            return Ok(out);
+        }
 
-        let img = &self.prev;
-        let rects: Result<Vec<_>> = regions(&mask, cols, rows)
+        let (fast_q, sharp, max_q) = match self.quality {
+            Quality::Fast => (40, 75, 62),
+            Quality::Balanced => (65, 92, 56),
+            Quality::Best => (92, 92, 44),
+        };
+        let per_frame = kbps as usize * 125 / 60;
+        let count = dirty.iter().filter(|d| **d).count();
+        if count > 0 {
+            for ((c, s), _) in self.changed.iter_mut().zip(&mut self.blurry).zip(&dirty).filter(|x| *x.1) {
+                (*c, *s) = (now, fast_q != sharp);
+            }
+            self.stale.resize(rows, true);
+            for (s, d) in self.stale.iter_mut().zip(dirty.chunks(cols)) {
+                *s |= d.contains(&true);
+            }
+            let mut sent = false;
+            if self.video_ok && count > (per_frame / TILE_BYTES).clamp(1, 12) {
+                match self.film(&dirty, cols, rows, kbps * 9 / 10, max_q) {
+                    Ok(m) => {
+                        out.push(m);
+                        self.blurry.iter_mut().zip(&dirty).for_each(|(b, d)| *b |= d);
+                        sent = true;
+                    }
+                    Err(e) => {
+                        eprintln!("video: {e:#}");
+                        (self.video, self.video_ok) = (None, false);
+                    }
+                }
+            }
+            if !sent {
+                out.extend(self.jpegs(&dirty, cols, rows, fast_q)?);
+            }
+        }
+
+        // Bir süredir değişmeyen bulanık karolar, hareketi geciktirmeyecek kadar azar azar keskinleşir.
+        let share = if count > 0 { per_frame / 4 } else { per_frame * 2 };
+        let mut left = (share / SHARP_TILE_BYTES).max(1);
+        let mut settled = vec![false; dirty.len()];
+        for i in 0..dirty.len() {
+            if left > 0 && self.blurry[i] && !dirty[i] && now - self.changed[i] > SETTLE {
+                (settled[i], self.blurry[i]) = (true, false);
+                left -= 1;
+            }
+        }
+        if settled.contains(&true) {
+            out.extend(self.jpegs(&settled, cols, rows, sharp)?);
+        }
+        Ok(out)
+    }
+
+    fn film(&mut self, dirty: &[bool], cols: usize, rows: usize, kbps: u32, max_q: u32) -> Result<ToViewer> {
+        if self.video.is_none() {
+            self.video = Some(Video::new(self.w, self.h, kbps, max_q)?);
+            self.stale = vec![true; rows];
+        }
+        let v = self.video.as_mut().unwrap();
+        let data = v.frame(&self.prev, self.bgra, &self.stale, TILE, kbps)?;
+        self.stale.fill(false);
+        let rects = regions(dirty, cols, rows).into_iter().map(|r| {
+            let (x, y, w, h) = self.pixels(r);
+            (x as u32, y as u32, w as u32, h as u32)
+        });
+        Ok(ToViewer::Video { data, rects: rects.collect() })
+    }
+
+    fn pixels(&self, r: Region) -> (usize, usize, usize, usize) {
+        let (x, y) = (r.x * TILE, r.y * TILE);
+        (x, y, (r.w * TILE).min(self.w - x), (r.h * TILE).min(self.h - y))
+    }
+
+    fn jpegs(&self, mask: &[bool], cols: usize, rows: usize, q: u8) -> Result<Vec<ToViewer>> {
+        regions(mask, cols, rows)
             .into_par_iter()
             .map(|r| {
-                let (x, y) = (r.x * TILE, r.y * TILE);
-                let (rw, rh) = ((r.w * TILE).min(w - x), (r.h * TILE).min(h - y));
+                let (x, y, rw, rh) = self.pixels(r);
                 let mut px = Vec::with_capacity(rw * rh * 4);
                 for row in y..y + rh {
-                    px.extend_from_slice(&img[(row * w + x) * 4..(row * w + x + rw) * 4]);
+                    px.extend_from_slice(&self.prev[(row * self.w + x) * 4..(row * self.w + x + rw) * 4]);
                 }
                 let mut jpeg = Vec::with_capacity(px.len() / 12);
                 let mut e = Encoder::new(&mut jpeg, q);
                 // Yüksek kalitede renkli yazılar bulanmasın diye renk alt örneklemesi yok.
-                e.set_sampling_factor(if q >= 90 {
-                    SamplingFactor::F_1_1
-                } else {
-                    SamplingFactor::F_2_2
-                });
-                e.encode(&px, rw as u16, rh as u16, ColorType::Rgba)?;
-                Ok(ToViewer::Rect {
-                    x: x as u32,
-                    y: y as u32,
-                    w: rw as u32,
-                    h: rh as u32,
-                    jpeg,
-                })
+                e.set_sampling_factor(if q >= 90 { SamplingFactor::F_1_1 } else { SamplingFactor::F_2_2 });
+                e.encode(&px, rw as u16, rh as u16, if self.bgra { ColorType::Bgra } else { ColorType::Rgba })?;
+                Ok(ToViewer::Rect { x: x as u32, y: y as u32, w: rw as u32, h: rh as u32, jpeg })
             })
-            .collect();
-        out.extend(rects?);
-        Ok(out)
+            .collect()
     }
 }
 
@@ -254,7 +381,7 @@ mod tests {
     use super::*;
 
     fn shot(w: u32, h: u32) -> Shot {
-        Shot { w, h, rgba: vec![128; (w * h * 4) as usize], geometry: Geometry::default() }
+        Shot { w, h, px: vec![128; (w * h * 4) as usize], bgra: false, geometry: Geometry::default() }
     }
     fn rects(m: &[ToViewer]) -> Vec<(u32, u32, u32, u32)> {
         m.iter()
@@ -282,25 +409,50 @@ mod tests {
         }
     }
 
+    fn area(m: &[ToViewer]) -> u32 {
+        rects(m).iter().map(|r| r.2 * r.3).sum()
+    }
+
+    /// Ekran dururken gönderilen bütün keskin bölgelerin alanı.
+    fn settle(e: &mut FrameEncoder) -> u32 {
+        assert_eq!(area(&e.encode(None, 8000).unwrap()), 0, "erken keskinleştirme");
+        std::thread::sleep(SETTLE + Duration::from_millis(20));
+        let mut sum = 0;
+        loop {
+            match area(&e.encode(None, 8000).unwrap()) {
+                0 => return sum,
+                n => sum += n,
+            }
+        }
+    }
+
     #[test]
     fn only_changes_are_sent_then_sharpened() {
-        let mut e = FrameEncoder::new(Quality::Balanced);
-        let first = e.encode(shot(1000, 700)).unwrap();
+        let mut e = FrameEncoder::new(Quality::Balanced, false);
+        let first = e.encode(Some(shot(1000, 700)), 8000).unwrap();
         assert!(matches!(first[0], ToViewer::Resize { w: 1000, h: 700 }));
-        let area: u32 = rects(&first).iter().map(|r| r.2 * r.3).sum();
-        assert_eq!(area, 1000 * 700);
-        assert!(e.encode(shot(1000, 700)).unwrap().is_empty());
+        assert_eq!(area(&first), 1000 * 700);
+        assert!(e.encode(Some(shot(1000, 700)), 8000).unwrap().is_empty());
 
         // Sağ alt köşedeki tek piksel, kırpılmış kenar karosunu değiştirir.
-        let changed = || {
-            let mut s = shot(1000, 700);
-            *s.rgba.last_mut().unwrap() = 0;
-            s
-        };
-        assert_eq!(rects(&e.encode(changed()).unwrap()), [(960, 640, 40, 60)]);
-        std::thread::sleep(SETTLE + Duration::from_millis(20));
-        let sharp: u32 = rects(&e.encode(changed()).unwrap()).iter().map(|r| r.2 * r.3).sum();
-        assert_eq!(sharp, 1000 * 700);
-        assert!(e.encode(changed()).unwrap().is_empty());
+        let mut s = shot(1000, 700);
+        *s.px.last_mut().unwrap() = 0;
+        assert_eq!(rects(&e.encode(Some(s), 8000).unwrap()), [(960, 640, 40, 60)]);
+        assert_eq!(settle(&mut e), 1000 * 700);
+        // Kalite değişince ekran aynı olsa da tamamı gider.
+        e.set_quality(Quality::Fast);
+        assert_eq!(area(&e.encode(None, 8000).unwrap()), 1000 * 700);
+    }
+
+    #[test]
+    fn big_changes_go_as_video_and_only_dirty_tiles_are_drawn() {
+        let mut e = FrameEncoder::new(Quality::Balanced, true);
+        let first = e.encode(Some(shot(1000, 700)), 8000).unwrap();
+        assert!(matches!(first[..], [ToViewer::Resize { .. }, ToViewer::Video { .. }]));
+        let mut s = shot(1000, 700);
+        s.px[..1000 * 4 * 128].fill(10);
+        let [ToViewer::Video { rects, .. }] = &e.encode(Some(s), 8000).unwrap()[..] else { panic!() };
+        assert_eq!(rects.iter().map(|r| r.2 * r.3).sum::<u32>(), 1000 * 128);
+        assert_eq!(settle(&mut e), 1000 * 700);
     }
 }

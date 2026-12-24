@@ -132,13 +132,17 @@ pub enum ToViewer {
     FrameEnd(u64),
     Clipboard(String),
     Notice(String),
+    /// Bütün ekranın VP9 karesi; yalnızca `rects` bölgeleri (x, y, en, boy) çizilir. Sürüm 3 ile geldi.
+    Video { data: Vec<u8>, rects: Vec<(u32, u32, u32, u32)> },
 }
 
 pub fn device_name() -> String {
     hostname::get().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
+/// Kabul edilen en eski istemci; video yerine yalnızca JPEG alır.
+pub const MIN_VERSION: u32 = 2;
 
 // ---- Çerçeveleme ----
 

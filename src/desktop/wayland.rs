@@ -35,7 +35,7 @@ struct Stream {
     node: u32,
     at: (i32, i32),
     size: (u32, u32),
-    frame: Mutex<Option<(u32, u32, Vec<u8>)>>,
+    frame: Mutex<Option<Frame>>,
     arrived: Condvar,
 }
 
@@ -183,9 +183,8 @@ fn receive(
                 }
                 let Some(mut buffer) = newest else { return };
                 let Some(data) = buffer.datas_mut().first_mut() else { return };
-                if let Some(rgba) = to_rgba(info, data) {
-                    let size = info.size();
-                    *target.frame.lock().unwrap() = Some((size.width, size.height, rgba));
+                if let Some(f) = read(info, data) {
+                    *target.frame.lock().unwrap() = Some(f);
                     target.arrived.notify_all();
                 }
             })
@@ -210,7 +209,7 @@ fn receive(
             ),
             spa::pod::property!(
                 P::VideoFramerate, Choice, Range, Fraction,
-                Fraction { num: 30, denom: 1 },
+                Fraction { num: 60, denom: 1 },
                 Fraction { num: 0, denom: 1 },
                 Fraction { num: 60, denom: 1 }
             ),
@@ -235,8 +234,18 @@ fn receive(
     Ok(())
 }
 
-fn to_rgba(info: &VideoInfoRaw, data: &mut spa::buffer::Data) -> Option<Vec<u8>> {
-    let swap = match info.format() {
+/// Akıştan gelen en yeni görüntü.
+struct Frame {
+    w: u32,
+    h: u32,
+    px: Vec<u8>,
+    bgra: bool,
+    /// Henüz `grab` ile alınmadı.
+    fresh: bool,
+}
+
+fn read(info: &VideoInfoRaw, data: &mut spa::buffer::Data) -> Option<Frame> {
+    let bgra = match info.format() {
         VideoFormat::BGRx | VideoFormat::BGRA => true,
         VideoFormat::RGBx | VideoFormat::RGBA => false,
         _ => return None,
@@ -256,22 +265,17 @@ fn to_rgba(info: &VideoInfoRaw, data: &mut spa::buffer::Data) -> Option<Vec<u8>>
     for line in src.chunks(stride).take(h) {
         out.extend_from_slice(&line[..row]);
     }
-    for p in out.chunks_exact_mut(4) {
-        if swap {
-            p.swap(0, 2);
-        }
-        p[3] = 255;
-    }
-    Some(out)
+    Some(Frame { w: w as u32, h: h as u32, px: out, bgra, fresh: true })
 }
 
-pub struct PortalScreen(Arc<Portal>);
+/// Portal ve en son verilen monitör.
+pub struct PortalScreen(Arc<Portal>, usize);
 
 impl PortalScreen {
     pub fn new() -> Result<Self> {
         let p = Portal::open()?;
         *CURRENT.lock().unwrap() = Arc::downgrade(&p);
-        Ok(Self(p))
+        Ok(Self(p, usize::MAX))
     }
 }
 
@@ -281,19 +285,26 @@ impl ScreenSource for PortalScreen {
         Ok(self.0.streams.iter().enumerate().map(name).collect())
     }
 
-    fn grab(&mut self, monitor: usize) -> Result<Shot> {
+    fn grab(&mut self, monitor: usize, mut buf: Vec<u8>) -> Result<Option<Shot>> {
         let s = self.0.streams.get(monitor).unwrap_or(&self.0.streams[0]);
         if let Some(e) = self.0.failed.lock().unwrap().clone() {
             bail!(e);
         }
         let first = s.frame.lock().unwrap();
-        let (frame, _) = s
+        let (mut frame, _) = s
             .arrived
             .wait_timeout_while(first, Duration::from_secs(3), |f| f.is_none())
             .unwrap();
-        let (w, h, rgba) = frame.clone().context("Ekrandan henüz görüntü gelmedi")?;
+        let f = frame.as_mut().context("Ekrandan henüz görüntü gelmedi")?;
+        if !f.fresh && self.1 == monitor {
+            return Ok(None);
+        }
+        self.1 = monitor;
+        f.fresh = false;
+        buf.clone_from(&f.px);
+        let (w, h, bgra) = (f.w, f.h, f.bgra);
         let (gw, gh) = if s.size.0 > 0 { s.size } else { (w, h) };
-        Ok(Shot { w, h, rgba, geometry: Geometry { x: s.at.0, y: s.at.1, w: gw, h: gh } })
+        Ok(Some(Shot { w, h, px: buf, bgra, geometry: Geometry { x: s.at.0, y: s.at.1, w: gw, h: gh } }))
     }
 }
 

@@ -2,6 +2,7 @@
 # Android APK'sını Gradle olmadan derler. Gerekenler: JDK 17+, ANDROID_HOME altında
 # platforms;android-35, build-tools;35.0.1 ve bir NDK; rustup hedefleri.
 # Kullanım: android/build.sh [abi...]   (varsayılan: bütün telefonlar)
+# Video kitaplığı için ayrıca git, make, perl ve nasm (paket/vpx/build.sh).
 # İmza: RIVADESK_KEYSTORE ve RIVADESK_KEYSTORE_PASSWORD
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -10,6 +11,7 @@ export RIVADESK_KEYSTORE_PASSWORD
 tools=$ANDROID_HOME/build-tools/35.0.1
 jar=$ANDROID_HOME/platforms/android-35/android.jar
 clang=$(ls -d "$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt/* | tail -1)/bin
+export ANDROID_NDK_HOME=$(ls -d "$ANDROID_HOME"/ndk/* | tail -1)
 abis=("$@"); [ ${#abis[@]} -gt 0 ] || abis=(arm64-v8a armeabi-v7a x86_64)
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 IFS=. read -r a b c <<<"$version"

@@ -14,7 +14,8 @@ onları yönetir; telefonun kendi ekranını paylaşmaz.
 - 9 haneli kimlikle internet üzerinden veya aynı ağda IP ile bağlantı
 - Uçtan uca şifreleme: SPAKE2 + ChaCha20-Poly1305; aktarıcı içeriği göremez
 - Bağlantı onayı, fare/pano/dosya izinleri, izlenirken sürekli görünen uyarı şeridi
-- Yalnızca değişen bölgeler gönderilir; ekran durunca görüntü keskinleşir
+- Saniyede 60 kareye kadar VP9 video; bit hızı hatta kendiliğinden uyar. Yalnızca değişen
+  bölgeler çizilir, ekran durunca görüntü keskinleşir
 - İki yönlü metin panosu, sürükle bırak ile dosya gönderme, çoklu monitör, tam ekran
 - İsteğe bağlı sabit parola ve gözetimsiz erişim
 - **Süre sınırı yok.** Bağlantı koparsa kendiliğinden, yeniden onay istemeden geri gelir
@@ -86,7 +87,10 @@ Tam ekrandan çıkış: Shift + F11. Gelen dosyalar İndirilenler klasörüne ka
 
 ## Sınırlar
 
-- Ses, uzaktan dosya indirme ve H.264 yok.
+- Ses ve uzaktan dosya indirme yok.
+- Video işlemcide kodlanır. 60 kare 1080p için ölçüldü (4 çekirdek 2,1 GHz'de kare başına
+  yaklaşık 12 ms); 4K ekranda ve eski işlemcilerde kare hızı daha düşük olur.
+- macOS'ta ekran eski ve yavaş yoldan yakalanır, 60 kareye ulaşması beklenmez.
 - Windows'ta yönetici pencereleri, UAC ve kilit ekranı kontrol edilemez.
 - macOS sürümü Linux'ta çapraz derlendi, gerçek bir Mac'te henüz denenmedi.
 - Wayland'da paylaşım için masaüstü ortamının uzak masaüstü desteği (GNOME 46 ile denendi)
@@ -106,8 +110,10 @@ cargo build --release
 Ubuntu/Debian için önce:
 
 ```bash
-sudo apt install clang libclang-dev pkg-config libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libxkbcommon-dev
+sudo apt install git make nasm clang libclang-dev pkg-config libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev libxkbcommon-dev
 ```
+
+İlk derlemede video kitaplığı libvpx GitHub'dan indirilip derlenir (`paket/vpx/build.sh`).
 
 Dağıtım paketleri Linux'ta üretilir. Her betiğin başında gerekenler yazar:
 
@@ -130,7 +136,10 @@ Dağıtım paketleri Linux'ta üretilir. Her betiğin başında gerekenler yazar
 | `aktarici/` | Aynı sunucunun ekran kitaplığı istemeyen tek dosyalık hali (`aktarici/build.sh`) |
 | `src/viewer.rs`, `src/clip.rs` | Bağlanan tarafın ağ kısmı, pano |
 | `src/desktop/host.rs` | Kontrol edilen taraf |
-| `src/desktop/capture.rs`, `input.rs` | Ekran yakalama, fark bulma, JPEG; fare ve klavye |
+| `src/desktop/capture.rs`, `input.rs` | Ekran yakalama, fark bulma, kodlama kararı; fare ve klavye |
+| `src/desktop/dxgi.rs`, `x11.rs` | Windows ve X11'de hızlı ekran yakalama |
+| `src/desktop/pace.rs` | Bit hızını ve kare akışını hatta uydurma |
+| `src/video/` | VP9 kodlama ve çözme (libvpx) |
 | `src/desktop/wayland.rs` | Wayland'da portal ile ekran, fare ve klavye |
 | `src/desktop/platform.rs` | Uyku engelleme, sistemle başlatma, eksik izinler |
 | `src/desktop/gui/` | Arayüz: `theme` bileşenler, `home`, `settings`, `session` |

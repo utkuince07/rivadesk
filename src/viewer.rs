@@ -1,7 +1,7 @@
 //! Bağlanan taraf: oturumun ağ kısmı. Çizim `gui` içindedir.
 use crate::crypto::handshake_viewer;
 use crate::proto::*;
-use crate::{clip, p2p, relay};
+use crate::{clip, p2p, relay, video::Decoder};
 use anyhow::{bail, ensure, Context, Result};
 use rayon::prelude::*;
 use std::path::PathBuf;
@@ -236,7 +236,8 @@ impl Net {
         };
         let reader = async {
             let mut size = (0u32, 0u32);
-            let mut pending = vec![];
+            let (mut pending, mut videos) = (vec![], vec![]);
+            let mut decoder: Option<Decoder> = None;
             loop {
                 let msg = tokio::time::timeout(DEAD_AFTER, r.recv())
                     .await
@@ -249,28 +250,55 @@ impl Net {
                         self.with(|s| s.updates.push(Update::Resize { w, h }));
                     }
                     ToViewer::Rect { x, y, w, h, jpeg } => {
-                        let fits = |o: u32, l: u32, max: u32| {
-                            l > 0 && o.checked_add(l).is_some_and(|e| e <= max)
-                        };
                         ensure!(
                             fits(x, w, size.0) && fits(y, h, size.1) && pending.len() < 100_000,
                             "geçersiz bölge"
                         );
                         pending.push((x as usize, y as usize, w as usize, h as usize, jpeg));
                     }
+                    ToViewer::Video { data, rects } => {
+                        ensure!(videos.len() < 100, "çok fazla video karesi");
+                        let area: u64 = rects.iter().map(|r| r.2 as u64 * r.3 as u64).sum();
+                        ensure!(
+                            area <= size.0 as u64 * size.1 as u64
+                                && rects.iter().all(|r| fits(r.0, r.2, size.0) && fits(r.1, r.3, size.1)),
+                            "geçersiz bölge"
+                        );
+                        let rects = rects.iter().map(|r| (r.0 as usize, r.1 as usize, r.2 as usize, r.3 as usize));
+                        videos.push((data, size, rects.collect::<Vec<_>>()));
+                    }
                     ToViewer::FrameEnd(n) => {
                         let batch = std::mem::take(&mut pending);
-                        let bytes: usize = batch.iter().map(|b| b.4.len()).sum();
-                        let decoded: Result<Vec<_>> = tokio::task::spawn_blocking(move || {
-                            batch
+                        let frames = std::mem::take(&mut videos);
+                        let bytes = batch.iter().map(|b| b.4.len()).sum::<usize>()
+                            + frames.iter().map(|f| f.0.len()).sum::<usize>();
+                        let mut dec = decoder.take();
+                        let decoded = tokio::task::spawn_blocking(move || {
+                            let mut out = vec![];
+                            for (data, (w, h), rects) in frames {
+                                let d = match &mut dec {
+                                    Some(d) => d,
+                                    None => dec.insert(Decoder::new()?),
+                                };
+                                let px = d.frame(&data, w as usize, h as usize, &rects)?;
+                                out.extend(
+                                    rects
+                                        .into_iter()
+                                        .zip(px)
+                                        .map(|((x, y, w, h), rgba)| Update::Patch { x, y, w, h, rgba }),
+                                );
+                            }
+                            let rest: Result<Vec<_>> = batch
                                 .into_par_iter()
                                 .map(|(x, y, w, h, jpeg)| {
                                     Ok(Update::Patch { x, y, w, h, rgba: decode(&jpeg, w, h)? })
                                 })
-                                .collect()
-                        })
-                        .await?;
-                        let decoded = decoded?;
+                                .collect();
+                            out.extend(rest?);
+                            Ok::<_, anyhow::Error>((out, dec))
+                        });
+                        let (decoded, dec) = decoded.await??;
+                        decoder = dec;
                         self.with(|s| {
                             s.bytes += bytes as u64;
                             s.updates.extend(decoded);
@@ -338,6 +366,10 @@ impl Net {
 /// Bağlantı kurulana dek gelen mesajları atar, kanal kapanınca döner.
 async fn closed(rx: &mut mpsc::UnboundedReceiver<ToHost>) {
     while rx.recv().await.is_some() {}
+}
+
+fn fits(o: u32, l: u32, max: u32) -> bool {
+    l > 0 && o.checked_add(l).is_some_and(|e| e <= max)
 }
 
 fn decode(jpeg: &[u8], w: usize, h: usize) -> Result<Vec<u8>> {

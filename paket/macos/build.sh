@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Linux'ta ya da Mac'te macOS paketini üretir: target/RivaDesk-macOS.zip (Intel + Apple Silicon)
-# Linux'ta gerekenler: rustup target add aarch64-apple-darwin x86_64-apple-darwin, clang, llvm (lipo, ar), rcodesign
+# Linux'ta gerekenler: rustup target add aarch64-apple-darwin x86_64-apple-darwin, clang, llvm (lipo, ar), nasm,
+# rcodesign ve libvpx için ZIG=<ziglang/zig yolu> (pip install ziglang)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export CARGO_TARGET_DIR=target/mac MACOSX_DEPLOYMENT_TARGET=12.3

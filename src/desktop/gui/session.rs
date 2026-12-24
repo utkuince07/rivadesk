@@ -283,7 +283,7 @@ impl View {
                         self.pixels[at..at + w * 4].copy_from_slice(src);
                     }
                     if let Some(t) = &mut self.tex {
-                        let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+                        let img = egui::ColorImage::from_rgba_premultiplied([w, h], &rgba);
                         t.set_partial([x, y], img, egui::TextureOptions::LINEAR);
                     }
                 }

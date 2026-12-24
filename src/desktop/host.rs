@@ -1,8 +1,9 @@
 //! Kontrol edilen taraf: bağlantı kabulü, onay, ekran gönderimi, girdi uygulama.
-use crate::capture::{FrameEncoder, Geometry, ScreenSource};
+use crate::capture::{FrameEncoder, Geometry, ScreenSource, Shot};
 use crate::crypto::{handshake_host, HostHandshake, SecureReader, SecureWriter};
 use crate::files::Incoming;
 use crate::input::InputSink;
+use crate::pace::Pacer;
 use crate::proto::*;
 use crate::{clip, p2p, relay};
 use iroh::Watcher;
@@ -95,9 +96,8 @@ pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
 /// Kopan istemcinin yeniden onay istemeden dönebileceği süre.
 const RESUME_WINDOW: Duration = Duration::from_secs(15 * 60);
 const FREE_ATTEMPTS: u32 = 5;
-/// Görüntüleyiciye onaylanmadan gönderilebilecek kare sayısı.
-const IN_FLIGHT: u64 = 2;
-const FRAME_TIME: Duration = Duration::from_millis(33);
+/// Saniyede 60 kare; uyku payı olarak biraz kısa.
+const FRAME_TIME: Duration = Duration::from_micros(16_400);
 
 impl Host {
     pub fn new(password: String, auto_accept: bool, relay: String, direct: bool) -> Self {
@@ -396,7 +396,7 @@ impl Host {
         let ToHost::Hello { name, version, resume } = hello else { bail!("beklenmeyen mesaj") };
         let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
 
-        let reject = if version != VERSION {
+        let reject = if !(MIN_VERSION..=VERSION).contains(&version) {
             Some("Sürümler uyumsuz, iki tarafı da güncelleyin")
         } else {
             self.approve(&name, address, resume).await.err()
@@ -411,7 +411,7 @@ impl Host {
             bail!("{name}: {why}");
         }
         self.log(true, format!("{name} ({address}) bağlandı"));
-        let result = self.clone().stream(r, w).await;
+        let result = self.clone().stream(r, w, version >= 3).await;
         self.update(|s| {
             s.active = None;
             if let Some(r) = &mut s.resume {
@@ -490,7 +490,7 @@ impl Host {
         })
     }
 
-    async fn stream<R, W>(self: Arc<Self>, mut r: SecureReader<R>, mut w: SecureWriter<W>) -> Result<()>
+    async fn stream<R, W>(self: Arc<Self>, mut r: SecureReader<R>, mut w: SecureWriter<W>, video: bool) -> Result<()>
     where
         R: AsyncRead + Unpin,
         W: AsyncWrite + Unpin,
@@ -503,7 +503,7 @@ impl Host {
         let (info_tx, info_rx) = oneshot::channel();
 
         let (me, sh) = (self.clone(), shared.clone());
-        std::thread::spawn(move || me.capture_thread(sh, info_tx, frame_tx));
+        std::thread::spawn(move || me.capture_thread(sh, info_tx, frame_tx, video));
         let monitors = info_rx.await.context("yakalama başlamadı")??;
         let _awake = crate::platform::KeepAwake::new();
         let resume = rand::random();
@@ -556,7 +556,10 @@ impl Host {
                         let _ = ctl_tx.send(ToViewer::Pong(t));
                     }
                     ToHost::Hello { .. } => {}
-                    ToHost::Ack(n) => shared.with(|s| s.acked = s.acked.max(n)),
+                    ToHost::Ack(n) => shared.with(|s| {
+                        let now = Instant::now();
+                        s.pace.get_or_insert_with(|| Pacer::new(now)).ack(n, now)
+                    }),
                     ToHost::Quality(q) => shared.with(|s| s.quality = Some(q)),
                     ToHost::Monitor(m) => shared.with(|s| s.monitor = m as usize),
                     // Tuşu bırakma her zaman geçerli: izin kapanınca basılı kalmasın.
@@ -628,6 +631,7 @@ impl Host {
         shared: Arc<StreamShared>,
         info: oneshot::Sender<Result<Vec<String>>>,
         out: mpsc::Sender<ToViewer>,
+        video: bool,
     ) {
         let mut screen = match (self.screen)().and_then(|mut s| Ok((s.monitors()?, s))) {
             Ok((m, s)) => {
@@ -639,57 +643,50 @@ impl Host {
                 return;
             }
         };
-        let mut enc = FrameEncoder::new(Quality::Balanced);
-        let (mut sent, mut monitor, mut errors) = (0u64, 0, 0);
-        loop {
-            let started = Instant::now();
-            {
-                let mut s = shared.inner.lock().unwrap();
-                while !s.stop && sent.saturating_sub(s.acked) >= IN_FLIGHT {
-                    s = shared.cond.wait(s).unwrap();
-                }
-                if s.stop {
-                    return;
-                }
-                if monitor != s.monitor {
-                    monitor = s.monitor;
-                    enc.reset();
-                }
-                if let Some(q) = s.quality.take() {
-                    enc.quality = q;
-                    enc.reset();
-                }
-            }
-            let msgs = screen.grab(monitor).and_then(|shot| {
-                shared.with(|s| s.geometry = shot.geometry);
-                enc.encode(shot)
+        std::thread::scope(|t| {
+            t.spawn(|| {
+                encode_loop(&shared, video, out);
+                shared.with(|s| s.stop = true);
             });
-            match msgs {
-                Ok(msgs) => {
-                    errors = 0;
-                    if !msgs.is_empty() {
-                        sent += 1;
-                        for m in msgs.into_iter().chain([ToViewer::FrameEnd(sent)]) {
-                            if out.blocking_send(m).is_err() {
-                                return;
-                            }
-                        }
+            let mut idle_since = Instant::now();
+            loop {
+                let started = Instant::now();
+                let (monitor, buf) = {
+                    let mut s = shared.inner.lock().unwrap();
+                    while !s.stop && !s.want {
+                        s = shared.cond.wait(s).unwrap();
                     }
-                }
-                // Kilit ekranı gibi geçici hatalarda bekle, kalıcıysa bırak.
-                Err(e) => {
-                    errors += 1;
-                    if errors == 1 {
-                        let _ = out.blocking_send(ToViewer::Notice(format!("{e:#}")));
-                    }
-                    if errors > 60 {
+                    if s.stop {
                         return;
                     }
-                    std::thread::sleep(Duration::from_millis(500));
+                    s.want = false;
+                    (s.monitor, std::mem::take(&mut s.spare))
+                };
+                let shot = screen.grab(monitor, buf);
+                let failed = shot.is_err();
+                shared.with(|s| {
+                    if let Ok(Some(shot)) = &shot {
+                        s.geometry = shot.geometry;
+                    }
+                    // Değişmedi haberi, henüz kodlanmamış bir kareyi silmez.
+                    let shot = match (shot, s.shot.take()) {
+                        (Ok(None), Some((_, Ok(old)))) => Ok(old),
+                        (new, _) => new,
+                    };
+                    s.shot = Some((Instant::now(), shot));
+                });
+                if shared.with(|s| std::mem::take(&mut s.moved)) {
+                    idle_since = Instant::now();
                 }
+                // Kilit ekranı gibi geçici hatalarda ve uzun süre duran ekranda işlemciyi yorma.
+                let pace = match failed {
+                    true => Duration::from_millis(500),
+                    false if idle_since.elapsed() > Duration::from_secs(1) => 2 * FRAME_TIME,
+                    false => FRAME_TIME,
+                };
+                std::thread::sleep(pace.saturating_sub(started.elapsed()));
             }
-            std::thread::sleep(FRAME_TIME.saturating_sub(started.elapsed()));
-        }
+        });
     }
 
     fn input_thread(
@@ -740,10 +737,98 @@ fn identity() -> Result<([u8; 32], Option<u32>)> {
     Ok((c.token, c.id))
 }
 
+/// Yakalanan ekranı kodlayıp gönderir; yakalama bu sırada bir sonraki kareyi hazırlar.
+fn encode_loop(shared: &StreamShared, video: bool, out: mpsc::Sender<ToViewer>) {
+    let mut enc = FrameEncoder::new(Quality::Balanced, video);
+    let (mut sent, mut monitor, mut errors) = (0u64, 0, 0);
+    loop {
+        let (shot, kbps) = {
+            let mut s = shared.inner.lock().unwrap();
+            loop {
+                if s.stop {
+                    return;
+                }
+                let now = Instant::now();
+                let pace = s.pace.get_or_insert_with(|| Pacer::new(now));
+                if let Some(wait) = pace.blocked(now) {
+                    s = shared.cond.wait_timeout(s, wait).unwrap().0;
+                    continue;
+                }
+                // Hat beklerken eskiyen kare yerine yenisi istenir.
+                if s.shot.as_ref().is_some_and(|(at, _)| at.elapsed() < Duration::from_millis(40)) {
+                    break;
+                }
+                if !s.want {
+                    s.want = true;
+                    shared.cond.notify_all();
+                }
+                s = shared.cond.wait_timeout(s, Duration::from_millis(100)).unwrap().0;
+            }
+            if monitor != s.monitor {
+                monitor = s.monitor;
+                enc.reset();
+            }
+            if let Some(q) = s.quality.take() {
+                enc.set_quality(q);
+            }
+            s.want = true;
+            s.spare = std::mem::take(&mut enc.spare);
+            shared.cond.notify_all();
+            (s.shot.take().unwrap().1, s.pace.as_ref().unwrap().kbps())
+        };
+        let msgs = shot.and_then(|shot| enc.encode(shot, kbps));
+        match msgs {
+            Ok(msgs) => {
+                errors = 0;
+                if msgs.is_empty() {
+                    continue;
+                }
+                sent += 1;
+                let bytes = msgs.iter().map(size).sum();
+                shared.with(|s| {
+                    s.moved = true;
+                    s.pace.as_mut().unwrap().sent(sent, bytes, Instant::now());
+                });
+                for m in msgs.into_iter().chain([ToViewer::FrameEnd(sent)]) {
+                    if out.blocking_send(m).is_err() {
+                        return;
+                    }
+                }
+            }
+            // Geçici hatalarda yakalama kendini yavaşlatır; kalıcıysa bırak.
+            Err(e) => {
+                errors += 1;
+                if errors == 1 {
+                    let _ = out.blocking_send(ToViewer::Notice(format!("{e:#}")));
+                }
+                if errors > 60 {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// Mesajın hatta kapladığı yaklaşık bayt.
+fn size(m: &ToViewer) -> usize {
+    32 + match m {
+        ToViewer::Rect { jpeg, .. } => jpeg.len(),
+        ToViewer::Video { data, rects } => data.len() + rects.len() * 8,
+        _ => 0,
+    }
+}
+
 #[derive(Default)]
 struct StreamInner {
     stop: bool,
-    acked: u64,
+    pace: Option<Pacer>,
+    /// Kodlayıcı yeni kare istiyor.
+    want: bool,
+    /// Son yakalanan kare; içteki `None`: ekran aynı.
+    shot: Option<(Instant, Result<Option<Shot>>)>,
+    spare: Vec<u8>,
+    /// Son bakıştan beri kare gönderildi.
+    moved: bool,
     monitor: usize,
     quality: Option<Quality>,
     geometry: Geometry,
