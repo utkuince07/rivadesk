@@ -35,6 +35,9 @@ values["OZET"] = "".join(rows)
 
 for page in ("index.html", "yardim.html"):
     html = (ROOT / "site" / page).read_text()
+    for part, name in (("@UST@", "ust"), ("@ALT@", "alt")):
+        html = html.replace(part, (ROOT / f"site/parca/{name}.html").read_text())
+    values["ANA"] = "" if page == "index.html" else "index.html"
     html = re.sub(r"@([A-Z][A-Z-]*)@", lambda m: values[m[1]], html)
     (OUT / page).write_text(html)
 kur = (ROOT / "site/kur.sh").read_text()

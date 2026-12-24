@@ -4,149 +4,99 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Riva Desk uzak masaüstü</title>
-<meta name="claude:search" content="Riva Desk uzak masaüstü programının Türkçe tanıtım ve indirme sitesi. Ziyaretçi programın ne yaptığını, güvenliğini ve telefondan kullanımını okur, Windows, macOS, Linux ve Android sürümlerini indirir. Mavi nehir manzarası üzerinde dizüstü bilgisayar ve telefon görünür. Ürün açılış sayfası, landing page, remote desktop.">
+<meta name="claude:search" content="Riva Desk uzak masaüstü programının Türkçe tanıtım ve indirme sitesi. Koyu lacivert zemin, cam kartlar, mavi ve mor ışıklar; kayan menü, arama, açık tema. Solda başlık ve indirme düğmeleri, sağda tıklanabilir uygulama penceresi. Bağlantı yolu canlandırması, özellik sekmeleri, güvenlik tablosu, platform sekmeli kurulum ve sık sorulan sorular. Ürün açılış sayfası, landing page, remote desktop.">
 <meta name="description" content="Windows, macOS ve Linux bilgisayarları başka bir bilgisayardan ya da Android telefondan görün ve yönetin. Süre sınırı ve üyelik yok.">
+<meta name="theme-color" content="#040914">
 <meta property="og:title" content="Riva Desk uzak masaüstü">
 <meta property="og:description" content="Bilgisayarınızı uzaktan görün ve yönetin. Süre sınırı ve üyelik yok.">
+<script>try{if(localStorage.getItem('riva.tema')==='light')document.documentElement.dataset.theme='light'}catch(e){}</script>
 <link rel="icon" href="varlik/simge.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="varlik/simge-256.png">
 <link rel="preload" href="varlik/inter-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="varlik/site.css">
+<script type="module" src="varlik/site.js"></script>
 </head>
 <body>
-<header><div class="in">
-  <a class="logo" href="index.html"><img src="varlik/simge.svg" width="32" height="32" alt="">Riva Desk</a>
-  <nav aria-label="Ana menü"><a href="#telefon">Telefondan</a><a href="#guvenlik">Güvenlik</a><a class="keep" href="yardim.html">Yardım</a><a class="keep" href="#indir">İndir</a></nav>
-</div></header>
-<main>
-<div class="hero">
-  <svg viewBox="0 0 1440 800" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-    <defs>
-      <linearGradient id="gok" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fb4ff"/><stop offset="1" stop-color="#ffe3cf"/></linearGradient>
-      <linearGradient id="su" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd9c2"/><stop offset=".4" stop-color="#7fa6fb"/><stop offset="1" stop-color="#2f5be7"/></linearGradient>
-    </defs>
-    <path fill="url(#gok)" d="M0 0h1440v640H0z"/><circle cx="1376" cy="250" r="44" fill="#fff4e6"/>
-    <path fill="#a9bff5" d="M0 500c170-70 270-100 390-50s240-80 380-10 240 60 360 10 210-50 310 0v140H0z"/>
-    <path fill="#7f9df0" d="M0 540c140-60 280-34 420 8s300-50 460-8 380 0 560-42v110H0z"/>
-    <path fill="url(#su)" d="M0 584h1440v216H0z"/>
-    <path fill="#fff4e6" opacity=".8" d="M1340 594h76v5h-76zM1352 616h88v5h-88zM1344 640h60v6h-60z"/>
-    <path fill="#4b6fd8" d="M1440 566c-170-24-330 2-430 34-60 20 26 30 150 34s190 16 280 40z"/>
-    <path fill="#23408f" d="M0 640c150 4 290 30 370 74 50 28-20 40-90 44S100 780 0 800z"/>
-    <path fill="#1b3274" d="M1440 668c-240 0-470 14-610 52-80 22-120 50-136 80h746z"/>
-    <path fill="#1b3274" d="M0 740c110 4 220 26 290 60H0z"/>
-  </svg>
-  <div class="in">
+@UST@<main id="icerik">
+<div class="hero"><div class="in">
+  <div class="hg">
     <div>
-      <h1>Bilgisayarınızı uzaktan görün ve yönetin</h1>
-      <p>Windows, macOS ve Linux bilgisayarlara başka bir bilgisayardan ya da Android telefondan bağlanın. Süre sınırı ve üyelik yok.</p>
-      <div class="cta"><a class="btn ink" id="ana-indir" href="#indir">Programı indir</a><a href="#indir">Tüm sürümler</a></div>
-      <small id="ana-not">Sürüm @SURUM@</small>
+      <h1>Bilgisayarınız yanınızda olmasa da elinizin altında.</h1>
+      <p class="lead">Windows, macOS ve Linux bilgisayarlara başka bir bilgisayardan ya da Android telefondan bağlanın. Süre sınırı ve üyelik yok.</p>
+      <div class="dl"><a class="btn" data-os="windows" href="@WIN@" download><span class="ph" aria-hidden="true">@I-WIN@</span><span>Windows</span></a><a class="btn g" data-os="android" href="@APK@" download><span class="ph" aria-hidden="true">@I-AND@</span><span>Android</span></a><a class="btn g" data-os="macos" href="@MAC@" download><span class="ph" aria-hidden="true">@I-MAC@</span><span>macOS</span></a><a class="btn g" data-os="linux" href="#kurulum" data-git="linux"><span class="ph" aria-hidden="true">@I-LIN@</span><span>Linux</span></a></div>
+      <ul class="pills"><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg>Sürüm @SURUM@</li><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kalkan"/></svg>Uçtan uca şifreli</li><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#yok"/></svg>Veri toplamaz</li><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kod"/></svg><a href="https://github.com/utkuince07/rivadesk">Kaynak kodu</a></li></ul>
+      <p class="not">Windows 10 ve üstü · Android 8 ve üstü · macOS 12.3 ve üstü · Linux</p>
     </div>
-    <div class="dev">
-      <div class="lap"><div><img src="varlik/oturum.webp" width="1440" height="969" alt="Riva Desk penceresinde Ofis adlı uzak bilgisayarın masaüstü ve açık bir gider tablosu" fetchpriority="high"></div><i></i></div>
-      <div class="tel"><img src="varlik/telefon.webp" width="720" height="1520" alt="Aynı bilgisayarın ekranı Android telefonda"></div>
-    </div>
+    <div><div class="app" role="group" aria-label="Riva Desk penceresinin çalışan örneği">
+      <div class="tb"><img src="varlik/simge.svg" alt=""><span>Riva Desk</span><i aria-hidden="true">–</i><i aria-hidden="true">□</i><i aria-hidden="true">✕</i></div>
+      <div class="bd">
+        <div class="sd" role="tablist" aria-label="Örnek pencere" aria-orientation="vertical"><button type="button" role="tab" id="t-d0" aria-controls="d0"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ekran"/></svg>Bağlan</button><button type="button" role="tab" id="t-d1" aria-controls="d1"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#saat"/></svg>Geçmiş</button><button type="button" role="tab" id="t-d2" aria-controls="d2"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ayar"/></svg>Ayarlar</button><p>Çevrimiçi</p></div>
+        <div class="pn" role="tabpanel" id="d0" aria-labelledby="t-d0"><h3>Uzak bilgisayara bağlan</h3><p>Karşı tarafın ekranındaki kimliği ve parolayı yazın.</p>
+          <form><input value="255 203 206" aria-label="Kimlik" inputmode="numeric" autocomplete="off"><input value="ornek" type="password" aria-label="Parola" autocomplete="off"><button class="ab"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ok"/></svg>Bağlan</button></form>
+          <div class="two"><div class="me"><strong>Bu bilgisayar</strong><span>Kimlik</span><b>482 913 650</b><span>Parola</span><b>k7mw3xqa</b><button type="button"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kopya"/></svg><span>Daveti kopyala</span></button></div>
+          <div class="pm"><strong>İzinler</strong><button type="button" class="sw" role="switch" aria-checked="true"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#fare"/></svg>Fare ve klavye</button><button type="button" class="sw" role="switch" aria-checked="true"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#pano"/></svg>Pano paylaşımı</button><button type="button" class="sw" role="switch" aria-checked="true"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#dosya"/></svg>Dosya alma</button></div></div></div>
+        <div class="pn" role="tabpanel" id="d1" aria-labelledby="t-d1" hidden><h3>Geçmiş</h3><p>Bağlanmak için birini seçin.</p><div class="pcs"><button type="button"><span class="ph" aria-hidden="true">@I-LIN@</span><span><b>Ofis</b><small>255 203 206 · 5 dk önce</small></span><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ok"/></svg></button><button type="button"><span class="ph" aria-hidden="true">@I-WIN@</span><span><b>Depo bilgisayarı</b><small>914 670 382 · dün</small></span><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ok"/></svg></button><button type="button"><span class="ph" aria-hidden="true">@I-MAC@</span><span><b>Annemin Mac’i</b><small>630 118 547 · 3 gün önce</small></span><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ok"/></svg></button></div></div>
+        <div class="pn" role="tabpanel" id="d2" aria-labelledby="t-d2" hidden><h3>Ayarlar</h3><p>Değişiklikler bu örnek pencerede hemen görünür.</p><div class="pm"><strong>Görünüm</strong><button type="button" class="sw" role="switch" aria-checked="false" data-acik><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#gunes"/></svg>Açık tema</button><div class="accs" role="radiogroup" aria-label="Vurgu rengi"><button type="button" role="radio" aria-checked="true" aria-label="Mavi" style="--c:#3b78f0"></button><button type="button" role="radio" aria-checked="false" aria-label="Mor" style="--c:#7c4df0"></button><button type="button" role="radio" aria-checked="false" aria-label="Yeşil" style="--c:#16875a"></button><button type="button" role="radio" aria-checked="false" aria-label="Turkuaz" style="--c:#0e7f92"></button><button type="button" role="radio" aria-checked="false" aria-label="Turuncu" style="--c:#c2571a"></button><button type="button" role="radio" aria-checked="false" aria-label="Pembe" style="--c:#c43a7c"></button></div></div>
+          <div class="pm" style="margin-top:12px"><strong>Bağlantı</strong><button type="button" class="sw" role="switch" aria-checked="false"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#yenile"/></svg>Sistemle birlikte başlat</button><button type="button" class="sw" role="switch" aria-checked="false"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kilit"/></svg>Onay istemeden kabul et</button></div></div>
+      </div>
+      <div class="wait" hidden><i></i><b></b><p>Karşı tarafın onayı bekleniyor…</p><button type="button" class="ab">Vazgeç</button></div>
+      <div class="ses" hidden><div><b></b><small></small><button type="button" class="ab"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kapat"/></svg>Kapat</button></div><img src="varlik/oturum.webp" width="1440" height="969" alt="Uzak bilgisayarın masaüstü: açık bir gider tablosu"></div>
+    </div><p class="cap">Deneyin: pencere uygulama gibi çalışır, gerçek bağlantı kurmaz.</p></div>
   </div>
-</div>
-
-<div class="band"><div class="in two">
-  <div>
-    <h2>Kimliği yazın, parolayı girin, bağlanın</h2>
-    <ol class="steps">
-      <li><h3>İki tarafta da Riva Desk'i açın</h3><p>Karşı bilgisayarın 9 haneli kimliği ve parolası ana ekranındaki mavi kartta yazar.</p></li>
-      <li><h3>Kimliği ve parolayı yazın</h3><p>Karşı taraf bunları “Daveti kopyala” ile tek mesajda gönderebilir.</p></li>
-      <li><h3>Karşı taraf kabul etsin</h3><p>Kabul edince ekranı açılır. Kendi bilgisayarınıza sabit parolayla onaysız da bağlanabilirsiniz.</p></li>
-    </ol>
-  </div>
-  <img class="win" src="varlik/ana-ekran.webp" width="1800" height="1189" loading="lazy" alt="Riva Desk ana ekranı: bağlanma alanı, bu bilgisayarın kimliği ve parolası, izinler, kayıtlı bilgisayarlar">
+  <div class="st3"><b>3 adımda bağlanın</b><ol><li><span class="nn"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ekran"/></svg><b>1</b></span><div><h3>Açın</h3><p>İki cihazda da Riva Desk’i açın</p></div></li><li><span class="nn"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#klavye"/></svg><b>2</b></span><div><h3>Yazın</h3><p>Karşı tarafın kimliği ve parolası</p></div></li><li><span class="nn"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg><b>3</b></span><div><h3>Bağlanın</h3><p>Karşı taraf kabul edince ekran açılır</p></div></li></ol></div>
 </div></div>
 
-<div class="band phone" id="telefon"><div class="in two">
-  <div class="tel"><img src="varlik/telefon-klavye.webp" width="720" height="1520" loading="lazy" alt="Telefonda uzak bilgisayar, özel tuşlar ve ekran klavyesi açık"></div>
-  <div>
-    <h2>Yanınızda bilgisayar yoksa telefon yeter</h2>
-    <p class="lead">Android uygulaması parmağınızı fareye çevirir. Ctrl, Alt, Win ve Esc gibi tuşlar klavyenin üstünde durur.</p>
-    <dl>
-      <div><dt>Bir kez dokunun</dt><dd>Tıklar</dd></div>
-      <div><dt>Uzun basın veya iki parmakla dokunun</dt><dd>Sağ tıklar</dd></div>
-      <div><dt>İki kez dokunup basılı tutun</dt><dd>Sürükler</dd></div>
-      <div><dt>İki parmağı kaydırın</dt><dd>Sayfayı kaydırır</dd></div>
-      <div><dt>İki parmağı açın</dt><dd>Yakınlaştırır</dd></div>
-      <div><dt>Dosya gönderin</dt><dd>Bilgisayarın İndirilenler klasörüne gider</dd></div>
-    </dl>
-  </div>
-</div></div>
+<section class="band" id="nasil"><div class="in">
+  <p class="eb"><b>01</b><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#bilgi"/></svg>Nasıl çalışır<i></i></p>
+  <div class="sh"><h2>Numarayı yazarsınız, cihazlar birbirini bulur</h2><p>Kimlik numarası yalnızca karşı cihazı bulmaya yarar. Ekranı açmak için parola ve onay da gerekir.</p></div>
+  <div class="route gl"><div class="rh"><h3>Görüntü hangi yoldan gider?</h3><div class="tabs gl" role="tablist" aria-label="Bağlantı yolu" id="yol"><i></i><button type="button" role="tab" id="t-y0">Doğrudan</button><button type="button" role="tab" id="t-y1">Aktarıcıyla</button><button type="button" role="tab" id="t-y2">Aynı ağda</button></div></div>
+    <div class="map" id="yol-harita"><div class="nd"><span><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#telefon"/></svg></span><b>Sizin cihazınız</b><small>bilgisayar ya da telefon</small></div><div class="nd mid"><span><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kure"/></svg></span><b>İnternet</b><small>arada kimse yok</small></div><div class="nd"><span><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ekran"/></svg></span><b>Karşı bilgisayar</b><small>ekranını paylaşan</small></div>
+      <div class="wire" aria-hidden="true"><i style="--n:0"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kilit"/></svg>tuşlar</i><i style="--n:1"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kilit"/></svg>görüntü</i><i style="--n:2"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kilit"/></svg>fare</i></div></div>
+    <p id="yol-not" aria-live="polite">Kimlik numarası karşı cihazı bulur, sonra iki cihaz doğrudan konuşur.</p></div>
+  <div class="g3"><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#anahtar"/></svg></span><h3>Kimlik değişmez</h3><p>Her bilgisayarın 9 haneli bir numarası olur. Programı kapatıp açınca aynı kalır, kaydedip yeniden kullanabilirsiniz.</p></div><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kilit"/></svg></span><h3>Parola ağa çıkmaz</h3><p>İki cihaz aynı parolayı bildiğini onu göndermeden kanıtlar. Beş yanlış denemeden sonra bekleme süresi başlar.</p></div><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#simsek"/></svg></span><h3>Yalnızca değişen gider</h3><p>Ekran durduğunda veri akışı kesilir. Hareket başlayınca video bağlantınızın hızına uyar.</p></div></div>
+</div></section>
 
-<div class="band"><div class="in">
-  <h2>Uzakta çalışırken ihtiyacınız olanlar</h2>
-  <div class="list">
-    <div><h3>Süre sınırı yok</h3><p>Oturum siz kapatana kadar sürer, bu sırada bilgisayar uyumaz.</p></div>
-    <div><h3>Kopunca geri gelir</h3><p>İnternet kesilirse 15 dakika içinde yeniden onay istemeden bağlanır.</p></div>
-    <div><h3>Dosya gönderme</h3><p>Dosyayı pencereye sürükleyip bırakın.</p></div>
-    <div><h3>Ortak pano</h3><p>Bir tarafta kopyaladığınız metni öbür tarafta yapıştırın.</p></div>
-    <div><h3>Birden çok ekran</h3><p>Karşı bilgisayarın ekranları arasında geçin, birini tam ekran açın.</p></div>
-    <div><h3>Akıcı görüntü</h3><p>Saniyede 60 kareye kadar. Hız bağlantınıza uyar, ekran durunca görüntü keskinleşir.</p></div>
-    <div><h3>Kayıtlı bilgisayarlar</h3><p>Son ekran görüntüsüyle listelenir. Ad verebilir, sabitleyebilir, arayabilirsiniz.</p></div>
-    <div><h3>Koyu ve açık tema</h3><p>Altı renk ve ayarlanabilir yazı boyutu.</p></div>
-    <div><h3>Kurulum gerekmez</h3><p>Windows'ta tek dosyadır, çift tıklayınca açılır.</p></div>
+<section class="band tint" id="uygulama"><div class="in">
+  <p class="eb"><b>02</b><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ekran"/></svg>Uygulama<i></i></p>
+  <div class="sh"><h2>Bilgisayardan da telefondan da</h2><p>Karşı bilgisayarı masanızdan pencere içinde kullanın. Dışarıdaysanız telefon yeter.</p></div>
+  <div class="g2">
+    <div class="big bl gl"><h3><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ekran"/></svg>Bilgisayardan</h3><p>Uzak ekran kendi penceresinde açılır.</p><ul class="ck"><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg>Windows, macOS ve Linux arasında çalışır</li><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg>Shift + F11 ile tam ekran</li><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg>Uzak ekranın görüntüsünü tek tuşla kaydetme</li></ul><figure><img src="varlik/ana-ekran.webp" width="1800" height="1189" loading="lazy" alt="Riva Desk ana ekranı: bağlanma alanı, kimlik ve parola, izinler, kayıtlı bilgisayarlar"></figure></div>
+    <div class="big gl"><h3><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#telefon"/></svg>Telefondan</h3><p>Android uygulaması parmağınızı fareye çevirir.</p><ul class="ck"><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg>Ctrl, Alt, Win ve Esc klavyenin üstünde</li><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg>İki parmakla yakınlaştırma ve kaydırma</li><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg>Telefondaki dosyayı bilgisayara gönderme</li></ul><figure><div class="tel"><img src="varlik/telefon-klavye.webp" width="720" height="1520" loading="lazy" alt="Telefonda uzak bilgisayar, özel tuşlar ve ekran klavyesi"></div></figure></div>
   </div>
-</div></div>
+  <dl class="ges gl"><div><dt>Bir kez dokunun</dt><dd>Tıklar</dd></div><div><dt>Uzun basın</dt><dd>Sağ tıklar</dd></div><div><dt>İki kez dokunup basılı tutun</dt><dd>Sürükler</dd></div><div><dt>İki parmağı kaydırın</dt><dd>Sayfayı kaydırır</dd></div></dl>
+</div></section>
 
-<div class="band safe" id="guvenlik"><div class="in two">
-  <div>
-    <h2>Kimin bağlanacağına siz karar verirsiniz</h2>
-    <ul>
-      <li><h3>Görüntü ve tuşlar uçtan uca şifrelidir</h3><p>Yalnızca iki uçtaki cihaz açabilir. İnternet bağlantısını aktaran sunucu içeriği göremez.</p></li>
-      <li><h3>Parola ağa hiç çıkmaz</h3><p>Beş yanlış denemeden sonra bekleme süresi başlar ve her yanlışta uzar.</p></li>
-      <li><h3>Her bağlantı önce sorulur</h3><p>Fareyi, panoyu ve dosya almayı ayrı ayrı kapatabilirsiniz. Biri bağlıyken ekranınızda uyarı şeridi durur.</p></li>
-      <li><h3>Kullanım verisi toplanmaz</h3><p>Kayıtlı bilgisayarlar ve ekran görüntüleri yalnızca sizin cihazınızda saklanır.</p></li>
-    </ul>
-  </div>
-  <img src="varlik/onay.webp" width="882" height="924" loading="lazy" alt="Bağlantı isteği penceresi: Zeynep-PC bu bilgisayara bağlanmak istiyor, üç izin düğmesi, Reddet ve Kabul et">
-</div></div>
+<section class="band" id="ozellik"><div class="in">
+  <p class="eb"><b>03</b><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#yildiz"/></svg>Özellikler<i></i></p>
+  <div class="sh"><h2>Uzakta çalışırken ihtiyacınız olanlar</h2><p>Hepsi programla birlikte gelir, ücretli bir paket yok.</p></div>
+  <div class="tabs gl" role="tablist" aria-label="Özellik grubu"><i></i><button type="button" role="tab" id="t-o0" aria-controls="o0">Bağlantı<small>3</small></button><button type="button" role="tab" id="t-o1" aria-controls="o1">Görüntü<small>3</small></button><button type="button" role="tab" id="t-o2" aria-controls="o2">Paylaşım<small>3</small></button><button type="button" role="tab" id="t-o3" aria-controls="o3">Kullanım<small>3</small></button></div>
+  <div class="g3" role="tabpanel" id="o0" aria-labelledby="t-o0"><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#saat"/></svg></span><h3>Süre sınırı yok</h3><p>Oturum siz kapatana kadar sürer, bu sırada bilgisayar uyumaz.</p></div><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#yenile"/></svg></span><h3>Kopunca geri gelir</h3><p>İnternet kesilirse 15 dakika içinde, yeniden onay istemeden bağlanır.</p></div><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kure"/></svg></span><h3>Modem ayarı gerekmez</h3><p>9 haneli kimlik yeter. Kapı açmanız ya da sunucu kurmanız gerekmez.</p></div></div>
+  <div class="g3" role="tabpanel" id="o1" aria-labelledby="t-o1"><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#simsek"/></svg></span><h3>Saniyede 60 kare</h3><p>Görüntü video olarak gider. Kare hızı bilgisayarınıza ve bağlantınıza göre değişir.</p></div><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ayar"/></svg></span><h3>Hıza göre kalite</h3><p>Bağlantı yavaşlayınca sıkıştırma artar. Ekran durunca yazılar keskinleşir.</p></div><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ekran"/></svg></span><h3>Birden çok ekran</h3><p>Karşı bilgisayarın ekranları arasında geçin, birini tam ekran açın.</p></div></div>
+  <div class="g3" role="tabpanel" id="o2" aria-labelledby="t-o2"><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#dosya"/></svg></span><h3>Dosya gönderme</h3><p>Dosyayı pencereye bırakın, karşı bilgisayarın İndirilenler klasörüne gider.</p></div><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#pano"/></svg></span><h3>Ortak pano</h3><p>Bir tarafta kopyaladığınız metni öbür tarafta yapıştırın.</p></div><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#klavye"/></svg></span><h3>Özel tuşlar</h3><p>Alt + Tab ve Ctrl + Shift + Esc gibi tuşları menüden karşıya yollayın.</p></div></div>
+  <div class="g3" role="tabpanel" id="o3" aria-labelledby="t-o3"><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#liste"/></svg></span><h3>Kayıtlı bilgisayarlar</h3><p>Son ekran görüntüsüyle listelenir. Ad verebilir, sabitleyebilir, arayabilirsiniz.</p></div><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#palet"/></svg></span><h3>Koyu ve açık tema</h3><p>Altı vurgu rengi ve ayarlanabilir yazı boyutu.</p></div><div class="card gl"><span class="ci"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg></span><h3>Kurulum gerekmez</h3><p>Windows'ta tek dosyadır, çift tıklayınca açılır.</p></div></div>
+</div></section>
 
-<div class="band" id="indir"><div class="in">
-  <h2>Riva Desk'i indirin</h2>
-  <p class="lead">Sürüm @SURUM@. Bağlanacağınız ve bağlandığınız cihazların ikisine de kurun.</p>
-  <div class="get">
-    <section><span class="ind" aria-hidden="true">@I-WIN@</span><div><h3>Windows</h3><p>Windows 10 ve üstü, 64 bit</p></div>
-      <div class="fl"><a class="btn" href="@WIN@" download>İndir <span>zip, @WIN-MB@</span></a></div></section>
-    <section><span class="ind" aria-hidden="true">@I-MAC@</span><div><h3>macOS</h3><p>12.3 ve üstü, Intel ve Apple Silicon. Deneme sürümü.</p></div>
-      <div class="fl"><a class="btn" href="@MAC@" download>İndir <span>zip, @MAC-MB@</span></a></div></section>
-    <section><span class="ind" aria-hidden="true">@I-LIN@</span><div><h3>Linux</h3><p>Ubuntu 22.04, Debian 12, Fedora 36 ve üstü, 64 bit</p></div>
-      <div class="fl"><a class="btn" href="@DEB@" download>deb <span>@DEB-MB@</span></a><a class="btn" href="@RPM@" download>rpm <span>@RPM-MB@</span></a><a class="btn" href="@APPI@" download>AppImage <span>@APPI-MB@</span></a></div></section>
-    <section><span class="ind" aria-hidden="true">@I-AND@</span><div><h3>Android</h3><p>Android 8 ve üstü. Bilgisayarı yönetir, telefonun ekranını paylaşmaz.</p></div>
-      <div class="fl"><a class="btn" href="@APK@" download>İndir <span>apk, @APK-MB@</span></a></div></section>
-  </div>
-  <div class="faq">
-    <details open><summary>İlk açılışta neden uyarı çıkıyor?</summary><p>Program henüz Microsoft ve Apple sertifikasıyla imzalı değil. Windows'ta “Ek bilgi”, sonra “Yine de çalıştır” deyin. Mac'te Sistem Ayarları, Gizlilik ve Güvenlik bölümünden “Yine de Aç” deyin. <a href="yardim.html#kurulum">Adım adım kurulum</a></p></details>
-    <details><summary>Farklı evlerdeki iki bilgisayar nasıl bağlanır?</summary><p>Karşı tarafın 9 haneli kimliğini ve parolasını yazmanız yeterli. Ayar ya da sunucu gerekmez, iki tarafın da internete bağlı olması yeterlidir. <a href="yardim.html#internet">Nasıl çalışır?</a></p></details>
-    <details><summary>Henüz neler yok?</summary><p>Ses aktarımı, karşı taraftan dosya indirme ve iPhone uygulaması yok. Windows'un yönetici onay pencereleri ve kilit ekranı uzaktan kullanılamaz.</p></details>
-    <details><summary>İndirdiğim dosyanın doğru olduğunu nasıl anlarım?</summary><p>Dosyanın SHA-256 özetini aşağıdakiyle karşılaştırın.</p><div class="sum"><table>@OZET@</table></div></details>
-  </div>
-</div></div>
+<section class="band tint" id="guvenlik"><div class="in">
+  <p class="eb"><b>04</b><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kalkan"/></svg>Güvenlik<i></i></p>
+  <div class="sh"><h2>Kimin bağlanacağına siz karar verirsiniz</h2><p>Biri bağlanmak isteyince önce size sorulur. Fareyi, panoyu ve dosya almayı ayrı ayrı kapatabilirsiniz.</p></div>
+  <div class="tbl gl"><table><thead><tr><th scope="col">Nereye bağlanır</th><th scope="col">Ne zaman</th><th scope="col">Ne gider</th></tr></thead><tbody><tr><td><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ekran"/></svg>Bağlandığınız bilgisayar</td><td>Oturum boyunca</td><td>Cihazınızın adı, ekran, fare, tuşlar, pano metni ve gönderdiğiniz dosyalar. Hepsi uçtan uca şifrelidir.</td></tr><tr><td><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#anahtar"/></svg>Kimlik hizmeti (rivadesk.vercel.app)</td><td>Program açılınca ve kimlik yazıp bağlanırken</td><td>Cihazınıza hep aynı numarayı veren gizli kod ya da aradığınız kimlik, bir de IP adresiniz. Parolanız gitmez.</td></tr><tr><td><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#sunucu"/></svg>Ortak aktarıcı (iroh, n0.computer)</td><td>Program internetteyken</td><td>Cihazların IP adresleri. Doğrudan bağlantı kurulamazsa şifreli veri de buradan geçer.</td></tr><tr><td><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ev"/></svg>Kendi aktarıcınız</td><td>Yalnızca siz ayarlarsanız</td><td>Trafik ortak aktarıcı yerine sizin sunucunuzdan geçer.</td></tr></tbody></table></div>
+  <div class="g2"><div class="card gl"><h3>Hiç gönderilmeyenler</h3><ul class="ck"><li><svg class="ic x" aria-hidden="true"><use href="varlik/ikon.svg#yok"/></svg>Bağlantı parolanız</li><li><svg class="ic x" aria-hidden="true"><use href="varlik/ikon.svg#yok"/></svg>Kullanım istatistiği</li><li><svg class="ic x" aria-hidden="true"><use href="varlik/ikon.svg#yok"/></svg>Reklam ya da takip kimliği</li><li><svg class="ic x" aria-hidden="true"><use href="varlik/ikon.svg#yok"/></svg>E-posta ya da telefon numarası</li></ul></div><div class="card gl"><h3>Yalnızca cihazınızda kalanlar</h3><ul class="ck"><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg>Kayıtlı bilgisayarlar ve ön izlemeleri</li><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg>Ayarlar ve sabit parola</li><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg>Size gönderilen dosyalar</li><li><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#tik"/></svg>Aldığınız ekran görüntüleri</li></ul></div></div>
+</div></section>
+
+<section class="band" id="kurulum"><div class="in">
+  <p class="eb"><b>05</b><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#indir"/></svg>Kurulum<i></i></p>
+  <div class="sh"><h2>Bir dakikada hazır</h2><p>Bağlanacağınız ve bağlandığınız cihazların ikisine de kurun. Sürüm @SURUM@.</p></div>
+  <div class="tabs gl" role="tablist" aria-label="İşletim sistemi" id="platform"><i></i><button type="button" role="tab" id="t-k0" aria-controls="k0" data-os="windows"><span class="ph" aria-hidden="true">@I-WIN@</span>Windows</button><button type="button" role="tab" id="t-k1" aria-controls="k1" data-os="macos"><span class="ph" aria-hidden="true">@I-MAC@</span>macOS</button><button type="button" role="tab" id="t-k2" aria-controls="k2" data-os="linux"><span class="ph" aria-hidden="true">@I-LIN@</span>Linux</button><button type="button" role="tab" id="t-k3" aria-controls="k3" data-os="android"><span class="ph" aria-hidden="true">@I-AND@</span>Android</button></div>
+  <div role="tabpanel" id="k0" aria-labelledby="t-k0"><div class="g3 adim"><div class="card gl"><span class="num">1</span><h3>İndirin</h3><p>Zip dosyasını açın, RivaDesk.exe'yi istediğiniz klasöre taşıyın.</p></div><div class="card gl"><span class="num">2</span><h3>Açın</h3><p>Çift tıklayın. Mavi uyarı çıkarsa “Ek bilgi”, sonra “Yine de çalıştır” deyin.</p></div><div class="card gl"><span class="num">3</span><h3>İzin verin</h3><p>Güvenlik duvarı sorarsa özel ağlar için izin verin. Kimliğiniz ana ekranda görünür.</p></div></div><div class="dls"><a class="btn" href="@WIN@" download><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#indir"/></svg>Windows için indir <small>@WIN-MB@</small></a><p>Windows 10 ve üstü, 64 bit</p></div></div>
+  <div role="tabpanel" id="k1" aria-labelledby="t-k1"><div class="g3 adim"><div class="card gl"><span class="num">1</span><h3>Taşıyın</h3><p>Zip'i açın, Riva Desk'i Uygulamalar klasörüne taşıyın.</p></div><div class="card gl"><span class="num">2</span><h3>Açın</h3><p>Engellenirse Sistem Ayarları, Gizlilik ve Güvenlik bölümünden “Yine de Aç” deyin.</p></div><div class="card gl"><span class="num">3</span><h3>İzin verin</h3><p>Bu Mac'e bağlanılacaksa Ekran Kaydı ve Erişilebilirlik iznini verip yeniden açın.</p></div></div><div class="dls"><a class="btn" href="@MAC@" download><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#indir"/></svg>macOS için indir <small>@MAC-MB@</small></a><p>12.3 ve üstü, Intel ve Apple Silicon. Deneme sürümüdür.</p></div></div>
+  <div role="tabpanel" id="k2" aria-labelledby="t-k2"><div class="g3 adim"><div class="card gl"><span class="num">1</span><h3>İndirin</h3><p>Ubuntu, Debian ve Mint için deb, Fedora için rpm, diğerleri için AppImage dosyasını seçin.</p></div><div class="card gl"><span class="num">2</span><h3>Kurun</h3><p>İndirdiğiniz klasörde aşağıdaki komutu çalıştırın.</p></div><div class="card gl"><span class="num">3</span><h3>Açın</h3><p>Wayland oturumunda sistem neyin paylaşılacağını sorar. Uzaktan etkileşimi de açın.</p></div></div><div class="code gl"><code>sudo apt install ./@DEB-AD@</code><button type="button" class="btn g s"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kopya"/></svg><span>Kopyala</span></button></div><div class="dls"><a class="btn" href="@DEB@" download><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#indir"/></svg>deb <small>@DEB-MB@</small></a><a class="btn g" href="@RPM@" download><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#indir"/></svg>rpm <small>@RPM-MB@</small></a><a class="btn g" href="@APPI@" download><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#indir"/></svg>AppImage <small>@APPI-MB@</small></a><p>Ubuntu 22.04, Debian 12, Fedora 36 ve üstü</p></div></div>
+  <div role="tabpanel" id="k3" aria-labelledby="t-k3"><div class="g3 adim"><div class="card gl"><span class="num">1</span><h3>İndirin</h3><p>APK dosyasını telefonunuza indirip açın.</p></div><div class="card gl"><span class="num">2</span><h3>İzin verin</h3><p>Telefon sorarsa tarayıcınıza “bilinmeyen uygulama yükleme” izni verin.</p></div><div class="card gl"><span class="num">3</span><h3>Bağlanın</h3><p>Bilgisayarın kimliğini ve parolasını yazın. Telefonun kendi ekranı paylaşılmaz.</p></div></div><div class="dls"><a class="btn" href="@APK@" download><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#indir"/></svg>Android için indir <small>@APK-MB@</small></a><p>Android 8 ve üstü</p></div></div>
+</div></section>
+
+<section class="band tint" id="sorular"><div class="in fq">
+  <div class="sh"><p class="eb" style="margin:0 0 14px;font-size:14px"><b>06</b><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#soru"/></svg>Sık sorulanlar<i></i></p><h2>Aklınıza takılanlar</h2><p>Kurulum, internet üzerinden bağlanma ve sorun giderme adımları <a href="yardim.html">yardım sayfasında</a>.</p></div>
+  <div><details class="gl" open><summary>İlk açılışta neden uyarı çıkıyor?</summary><p>Program henüz Microsoft ve Apple sertifikasıyla imzalı değil. Windows'ta “Ek bilgi”, sonra “Yine de çalıştır” deyin. Mac'te Sistem Ayarları, Gizlilik ve Güvenlik bölümünden “Yine de Aç” deyin. <a href="yardim.html#kurulum">Adım adım kurulum</a></p></details><details class="gl"><summary>Farklı evlerdeki iki bilgisayar nasıl bağlanır?</summary><p>Karşı tarafın 9 haneli kimliğini ve parolasını yazmanız yeterli. İki tarafın da internete bağlı olması gerekir. <a href="yardim.html#internet">Ayrıntılar</a></p></details><details class="gl"><summary>Kimlik numarası çıkmıyor, ne yapmalıyım?</summary><p>İnternet sağlayıcınız kimlik hizmetinin adresini engelliyor olabilir. Bilgisayarı telefonunuzun internetine bağlayıp programı yeniden açın. <a href="yardim.html#sorun">Diğer çözümler</a></p></details><details class="gl"><summary>Kendi bilgisayarıma başında kimse yokken bağlanabilir miyim?</summary><p>Evet. Ayarlar'dan sabit parola belirleyin, onaysız kabul etmeyi ve sistemle birlikte başlatmayı açın. <a href="yardim.html#onaysiz">Nasıl yapılır</a></p></details><details class="gl"><summary>Henüz neler yok?</summary><p>Ses aktarımı, karşı taraftan dosya indirme ve iPhone uygulaması yok. Windows'un yönetici onay pencereleri ve kilit ekranı uzaktan kullanılamaz.</p></details><details class="gl"><summary>İndirdiğim dosyanın doğru olduğunu nasıl anlarım?</summary><p>Dosyanın SHA-256 özetini aşağıdakiyle karşılaştırın.</p><div class="sum"><table>@OZET@</table></div></details></div>
+</div></section>
+<section class="band"><div class="in"><div class="son"><h2>Bağlanmaya hazır mısınız?</h2><p>İki cihaza da indirin, kimliği yazın, karşı taraf kabul etsin.</p><a class="btn" href="#kurulum"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#indir"/></svg>Riva Desk’i indir</a></div></div></section>
 </main>
-<footer><div class="in">
-  <a class="logo" href="index.html"><img src="varlik/simge.svg" width="32" height="32" alt="">Riva Desk</a>
-  <a href="#indir">İndir</a><a href="#guvenlik">Güvenlik</a><a href="yardim.html">Yardım</a>
-  <p>Bu site çerez kullanmaz ve ziyaretçileri izlemez.</p>
-</div></footer>
-<script>
-{
-  // Ziyaretçinin sistemine uygun dosyayı ana düğmeye koyar; tanıyamazsa düğme listeye iner.
-  const ua = navigator.userAgent, touchMac = /Mac/.test(ua) && navigator.maxTouchPoints > 1;
-  const os = /Android/.test(ua) ? ['Android', '@APK@', 'Android 8 ve üstü, @APK-MB@']
-    : /Windows/.test(ua) ? ['Windows', '@WIN@', 'Windows 10 ve üstü, @WIN-MB@']
-    : /Mac OS X/.test(ua) && !touchMac && !/iPhone|iPad/.test(ua) ? ['macOS', '@MAC@', 'macOS 12.3 ve üstü, @MAC-MB@']
-    : null;
-  if (os) {
-    const a = document.getElementById('ana-indir');
-    a.textContent = os[0] + ' için indir';
-    a.href = os[1];
-    a.download = '';
-    document.getElementById('ana-not').textContent = 'Sürüm @SURUM@, ' + os[2];
-  }
-}
-</script>
-</body>
-</html>
+@ALT@
