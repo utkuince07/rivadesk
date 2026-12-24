@@ -1,0 +1,689 @@
+//! Uzak masaüstü görünümü: çizim, araç çubuğu, fare ve klavye iletimi.
+use super::theme::*;
+use crate::platform::KeepAwake;
+use crate::proto::{self, Button, InputMsg, Key, Mods, Quality, ToHost};
+use crate::viewer::{Session, Status, Update};
+use eframe::egui::{self, Color32, RichText, Vec2};
+use std::time::{Duration, Instant};
+
+pub struct View {
+    session: Session,
+    tex: Option<egui::TextureHandle>,
+    size: (usize, usize),
+    /// Ekranın RGBA kopyası: ekran görüntüsü ve önizleme için.
+    pixels: Vec<u8>,
+    /// Pencere hâlindeyken de araç çubuğunu gizle.
+    hide_bar: bool,
+    bar_open: bool,
+    canvas_top: f32,
+    hint_until: Option<Instant>,
+    quality: Quality,
+    monitor: usize,
+    /// Küçültmeden, piksel piksel göster; taşan kısım fareyle kaydırılır.
+    original: bool,
+    fullscreen: bool,
+    connected: Option<Instant>,
+    last_move: Option<(u16, u16)>,
+    held: Vec<Button>,
+    scroll: egui::Vec2,
+    rate: (Instant, u64, u32, String),
+    was_active: bool,
+    _awake: KeepAwake,
+}
+
+impl View {
+    pub fn new(session: Session) -> Self {
+        Self {
+            session,
+            tex: None,
+            size: (0, 0),
+            pixels: vec![],
+            hide_bar: false,
+            bar_open: false,
+            canvas_top: 0.0,
+            hint_until: None,
+            quality: Quality::Balanced,
+            monitor: 0,
+            original: false,
+            fullscreen: false,
+            connected: None,
+            last_move: None,
+            held: vec![],
+            scroll: egui::Vec2::ZERO,
+            rate: (Instant::now(), 0, 0, String::new()),
+            was_active: false,
+            _awake: KeepAwake::new(),
+        }
+    }
+
+    /// İlk kez bağlanıldıysa adres, bilgisayar adı ve sistemi.
+    pub fn newly_connected(&mut self) -> Option<(String, String, String)> {
+        if self.connected.is_some() {
+            return None;
+        }
+        let info = self.session.state.lock().unwrap().info.clone()?;
+        self.connected = Some(Instant::now());
+        Some((self.session.address.clone(), info.name, info.os))
+    }
+
+    fn image(&self) -> Option<image::RgbaImage> {
+        image::RgbaImage::from_raw(self.size.0 as u32, self.size.1 as u32, self.pixels.clone())
+            .filter(|i| i.width() > 0)
+    }
+
+    /// Adres ve küçültülmüş son görüntü; hiç görüntü gelmediyse yok.
+    pub fn preview(&self) -> Option<(String, image::RgbaImage)> {
+        let img = self.image()?;
+        let w = img.width().min(640);
+        let h = (img.height() * w / img.width()).max(1);
+        Some((self.session.address.clone(), image::imageops::thumbnail(&img, w, h)))
+    }
+
+    /// Uzak ekranın görüntüsünü Resimler klasörüne kaydeder.
+    fn screenshot(&self, name: &str) {
+        let Some(img) = self.image() else { return };
+        let dir = dirs::picture_dir().unwrap_or_else(crate::files::download_dir);
+        let file = crate::files::safe_name(&format!("Riva Desk {name} {}.png", crate::config::now()));
+        let state = self.session.state.clone();
+        std::thread::spawn(move || {
+            let path = dir.join(file);
+            let text = match std::fs::create_dir_all(&dir).map_err(Into::into).and_then(|_| img.save(&path)) {
+                Ok(()) => format!("Ekran görüntüsü kaydedildi: {}", path.display()),
+                Err(e) => format!("Ekran görüntüsü kaydedilemedi: {e}"),
+            };
+            state.lock().unwrap().notices.push((Instant::now(), text));
+        });
+    }
+
+    pub fn leave(&self, ctx: &egui::Context) {
+        if self.fullscreen {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title("Riva Desk".into()));
+    }
+
+    /// Oturum bittiyse gösterilecek hata ile (`Some(None)`: kullanıcı kapattı) döner.
+    pub fn show(&mut self, ui: &mut egui::Ui, rt: &tokio::runtime::Handle) -> Option<Option<String>> {
+        let ctx = ui.ctx().clone();
+        let (status, info, updates, notices, bytes, upload, latency) = {
+            let mut s = self.session.state.lock().unwrap();
+            s.notices.retain(|(t, _)| t.elapsed() < Duration::from_secs(7));
+            (
+                s.status.clone(),
+                s.info.clone(),
+                std::mem::take(&mut s.updates),
+                s.notices.clone(),
+                s.bytes,
+                s.upload.clone(),
+                s.latency,
+            )
+        };
+        self.apply(&ctx, updates);
+        let active = status == Status::Active;
+        if active && !self.was_active && self.connected.is_some() {
+            // Yeniden bağlanınca karşı taraf varsayılanlara döner; seçimleri geri yükle.
+            self.session.send(ToHost::Quality(self.quality));
+            self.session.send(ToHost::Monitor(self.monitor.min(255) as u8));
+        }
+        self.was_active = active;
+
+        let wait = match &status {
+            Status::Ended(e) => return Some(Some(e.clone())),
+            Status::Connecting => Some("Bağlanılıyor…"),
+            Status::WaitingApproval => Some("Karşı tarafın onayı bekleniyor…"),
+            Status::Active if self.tex.is_none() => Some("Görüntü bekleniyor…"),
+            Status::Active | Status::Reconnecting(..) => None,
+        };
+        if let Some(text) = wait {
+            return self.waiting(ui, text).then_some(None);
+        }
+        let info = info?;
+        if self.rate.0.elapsed() >= Duration::from_secs(1) {
+            let s = self.rate.0.elapsed().as_secs_f64();
+            let mbit = bytes.saturating_sub(self.rate.1) as f64 * 8e-6 / s;
+            let ms = latency.map(|l| format!("{} ms · ", l.as_millis())).unwrap_or_default();
+            let text = format!("{ms}{:.0} kare/sn · {mbit:.1} Mbit/sn", self.rate.2 as f64 / s);
+            self.rate = (Instant::now(), bytes, 0, text);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{} - Riva Desk", info.name)));
+        }
+        ctx.request_repaint_after(Duration::from_secs(1));
+
+        // Olayın kendi `modifiers` alanı: Shift aynı karede bırakılmış olabilir.
+        let toggle = ctx.input(|i| {
+            i.events.iter().any(|e| {
+                matches!(e, egui::Event::Key { key: egui::Key::F11, pressed: true, repeat: false, modifiers, .. } if modifiers.shift)
+            })
+        });
+        if toggle {
+            self.toggle_fullscreen(&ctx);
+        }
+        let mut close = false;
+        let p = pal(ui);
+        let frame = egui::Frame::new().fill(p.side).inner_margin(egui::Margin::symmetric(12, 8));
+        let floating = self.fullscreen || self.hide_bar;
+        if !floating {
+            egui::Panel::top("tools").frame(frame).show(ui, |ui| {
+                close = self.toolbar(ui, &info, rt, latency);
+            });
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(Color32::from_gray(8)))
+            .show(ui, |ui| self.canvas(ui, active));
+
+        if floating {
+            close |= self.floating_bar(&ctx, frame, &info, rt, latency, active);
+        }
+        if let Status::Reconnecting(n, why) = &status {
+            close |= reconnecting(&ctx, *n, why);
+        }
+        if !notices.is_empty() || upload.is_some() {
+            egui::Area::new(egui::Id::unique("bildirim"))
+                .anchor(egui::Align2::RIGHT_BOTTOM, [-14.0, -14.0])
+                .interactable(false)
+                .show(&ctx, |ui| {
+                    egui::Frame::popup(ui.style()).inner_margin(12).show(ui, |ui| {
+                        ui.set_max_width(340.0);
+                        if let Some((name, r)) = upload {
+                            ui.label(format!("Gönderiliyor: {name}"));
+                            ui.add(egui::ProgressBar::new(r).show_percentage().fill(p.accent));
+                        }
+                        for (_, n) in notices {
+                            ui.label(n);
+                        }
+                    });
+                });
+        }
+        close.then_some(None)
+    }
+
+    /// Tam ekranda ve gizli modda çubuk, fare üst kenara değince iner.
+    fn floating_bar(
+        &mut self,
+        ctx: &egui::Context,
+        frame: egui::Frame,
+        info: &proto::HostInfo,
+        rt: &tokio::runtime::Handle,
+        latency: Option<Duration>,
+        active: bool,
+    ) -> bool {
+        let y = ctx.pointer_latest_pos().map_or(f32::MAX, |p| p.y - self.canvas_top);
+        let reach = if self.bar_open { 64.0 } else { 3.0 };
+        self.bar_open = !active || y < reach || egui::Popup::is_any_open(ctx);
+        let id = egui::Id::unique("araclar");
+        let t = ctx.animate_bool_with_time(id, self.bar_open, 0.14);
+        let mut close = false;
+        if t > 0.0 {
+            let at = [0.0, self.canvas_top - (1.0 - t) * 60.0];
+            egui::Area::new(id).anchor(egui::Align2::CENTER_TOP, at).constrain(false).show(ctx, |ui| {
+                frame.corner_radius(egui::CornerRadius { nw: 0, ne: 0, sw: 14, se: 14 }).show(ui, |ui| {
+                    ui.set_width(ctx.content_rect().width().min(1160.0) - 60.0);
+                    close = self.toolbar(ui, info, rt, latency);
+                });
+            });
+        }
+        let hint = self.hint_until.is_some_and(|t| t > Instant::now());
+        let id = egui::Id::unique("tutamac");
+        egui::Area::new(id).anchor(egui::Align2::CENTER_TOP, [0.0, self.canvas_top + 4.0]).interactable(false).show(
+            ctx,
+            |ui| {
+                ui.set_opacity(1.0 - t);
+                if hint {
+                    egui::Frame::popup(ui.style()).inner_margin(10).show(ui, |ui| {
+                        let exit = if self.fullscreen { " Çıkmak için Shift + F11." } else { "" };
+                        ui.label(format!("Araç çubuğu için fareyi üst kenara götürün.{exit}"));
+                    });
+                } else {
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(56.0, 4.0), egui::Sense::hover());
+                    ui.painter().rect_filled(r, 2, Color32::from_white_alpha(110));
+                    ui.painter().rect_stroke(r, 2, egui::Stroke::new(0.5, Color32::from_black_alpha(120)), egui::StrokeKind::Outside);
+                }
+            },
+        );
+        close
+    }
+
+    /// Bağlantı kurulurken gösterilen ekran; vazgeçilirse `true`.
+    fn waiting(&self, ui: &mut egui::Ui, text: &str) -> bool {
+        egui::CentralPanel::default()
+            .show(ui, |ui| {
+                let p = pal(ui);
+                ui.vertical_centered(|ui| {
+                    ui.add_space(ui.available_height() * 0.24);
+                    pulse(ui, icon::MONITOR);
+                    ui.add_space(10.0);
+                    ui.label(RichText::new(text).font(semi(18.0)).color(p.text));
+                    muted(ui, &self.session.address);
+                    ui.add_space(10.0);
+                    button(ui, Kind::Plain, None, "Vazgeç", Some(120.0)).clicked()
+                })
+                .inner
+            })
+            .inner
+    }
+
+    fn apply(&mut self, ctx: &egui::Context, updates: Vec<Update>) {
+        for u in updates {
+            match u {
+                Update::Resize { w, h } => {
+                    let max = ctx.input(|i| i.max_texture_side);
+                    if w > max || h > max {
+                        let mut s = self.session.state.lock().unwrap();
+                        s.status = Status::Ended(format!("Uzak ekran çok büyük: {w}×{h}"));
+                        return;
+                    }
+                    let img = egui::ColorImage::filled([w, h], Color32::BLACK);
+                    self.tex = Some(ctx.load_texture("uzak", img, egui::TextureOptions::LINEAR));
+                    self.size = (w, h);
+                    self.pixels = [0, 0, 0, 255].repeat(w * h);
+                }
+                Update::Patch { x, y, w, h, rgba } => {
+                    // Bölgenin ekrana sığdığını `viewer` doğruladı.
+                    for (row, src) in rgba.chunks_exact(w * 4).enumerate() {
+                        let at = ((y + row) * self.size.0 + x) * 4;
+                        self.pixels[at..at + w * 4].copy_from_slice(src);
+                    }
+                    if let Some(t) = &mut self.tex {
+                        let img = egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+                        t.set_partial([x, y], img, egui::TextureOptions::LINEAR);
+                    }
+                }
+                Update::FrameEnd(n) => {
+                    self.rate.2 += 1;
+                    self.session.send(ToHost::Ack(n));
+                }
+            }
+        }
+    }
+
+    fn toggle_fullscreen(&mut self, ctx: &egui::Context) {
+        self.fullscreen = !self.fullscreen;
+        self.hint_until = self.fullscreen.then(|| Instant::now() + Duration::from_secs(4));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+    }
+
+    fn toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        info: &proto::HostInfo,
+        rt: &tokio::runtime::Handle,
+        latency: Option<Duration>,
+    ) -> bool {
+        let p = pal(ui);
+        let mut close = false;
+        ui.horizontal(|ui| {
+            ui.set_min_height(38.0);
+            // Dar pencerede yazılar kalkar, simgeler ve ipuçları kalır.
+            let wide = ui.available_width() > 900.0;
+            let label = |t: &'static str| if wide { t } else { "" };
+            ui.label(RichText::new(os_icon(&info.os)).font(icons(20.0)).color(p.accent_text));
+            ui.label(RichText::new(&info.name).font(semi(14.5)).color(p.text));
+            if let Some(t) = self.connected {
+                ui.label(RichText::new(clock(t.elapsed().as_secs())).color(p.muted));
+            }
+            ui.separator();
+            self.quality_menu(ui, wide);
+            if info.monitors.len() > 1 {
+                self.monitor_menu(ui, info);
+            }
+            self.keys_menu(ui, wide);
+            if button(ui, Kind::Plain, Some(icon::FILE_UP), label("Dosya gönder"), None)
+                .on_hover_text("Dosya gönder (pencereye de sürükleyebilirsiniz)")
+                .clicked()
+            {
+                self.pick_files(rt);
+            }
+            if icon_button(ui, icon::CAMERA, "Ekran görüntüsü al").clicked() {
+                self.screenshot(&info.name);
+            }
+            let (ico, tip) = if self.original {
+                (icon::FIT, "Pencereye sığdır")
+            } else {
+                (icon::MONITOR, "Gerçek boyutta göster")
+            };
+            if icon_button(ui, ico, tip).clicked() {
+                self.original ^= true;
+            }
+            let (ico, tip) = if self.fullscreen {
+                (icon::SHRINK, "Tam ekrandan çık (Shift + F11)")
+            } else {
+                (icon::EXPAND, "Tam ekran (Shift + F11)")
+            };
+            if icon_button(ui, ico, tip).clicked() {
+                self.toggle_fullscreen(ui.ctx());
+            }
+            if !self.fullscreen {
+                let (ico, tip) = if self.hide_bar {
+                    (icon::PIN, "Araç çubuğunu sabitle")
+                } else {
+                    (icon::EYE_OFF, "Araç çubuğunu gizle")
+                };
+                if icon_button(ui, ico, tip).clicked() {
+                    self.hide_bar ^= true;
+                    self.hint_until = self.hide_bar.then(|| Instant::now() + Duration::from_secs(4));
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close = button(ui, Kind::Danger, Some(icon::CLOSE), label("Kapat"), None)
+                    .on_hover_text("Oturumu kapat")
+                    .clicked();
+                let color = match latency.map(|l| l.as_millis()) {
+                    None => p.muted,
+                    Some(0..=80) => p.green,
+                    Some(81..=200) => p.amber,
+                    Some(_) => p.red,
+                };
+                ui.add(egui::Label::new(RichText::new(&self.rate.3).size(12.5).color(p.muted)).truncate());
+                dot(ui, color);
+            });
+        });
+        close
+    }
+
+    fn quality_menu(&mut self, ui: &mut egui::Ui, wide: bool) {
+        let name = |q| match q {
+            Quality::Fast => "Hızlı",
+            Quality::Balanced => "Dengeli",
+            Quality::Best => "En iyi görüntü",
+        };
+        let old = self.quality;
+        let b = menu_button(ui, icon::GAUGE, if wide { name(old) } else { "" }, "Görüntü kalitesi");
+        egui::Popup::menu(&b).show(|ui| {
+            for (q, sub) in [
+                (Quality::Fast, "Yavaş internet için"),
+                (Quality::Balanced, "Hareket ederken hızlı, durunca keskin"),
+                (Quality::Best, "Hızlı ağlar için"),
+            ] {
+                let text = format!("{}  -  {sub}", name(q));
+                ui.selectable_value(&mut self.quality, q, text);
+            }
+        });
+        if old != self.quality {
+            self.session.send(ToHost::Quality(self.quality));
+        }
+    }
+
+    fn monitor_menu(&mut self, ui: &mut egui::Ui, info: &proto::HostInfo) {
+        let old = self.monitor;
+        let b = menu_button(ui, icon::MONITOR, &format!("{}", old + 1), "Ekran seç");
+        egui::Popup::menu(&b).show(|ui| {
+            for (i, m) in info.monitors.iter().enumerate() {
+                ui.selectable_value(&mut self.monitor, i, format!("Ekran {m}"));
+            }
+        });
+        if old != self.monitor {
+            self.session.send(ToHost::Monitor(self.monitor.min(255) as u8));
+        }
+    }
+
+    fn keys_menu(&mut self, ui: &mut egui::Ui, wide: bool) {
+        let b = menu_button(ui, icon::KEYBOARD, if wide { "Tuş gönder" } else { "" }, "Tuş gönder");
+        egui::Popup::menu(&b).show(|ui| {
+            let none = Mods::default();
+            let alt = Mods { alt: true, ..none };
+            for (name, key, mods) in [
+                ("Windows / Super", Key::Meta, none),
+                ("Alt + Tab", Key::Tab, alt),
+                ("Alt + F4", Key::F(4), alt),
+                ("Ctrl + Shift + Esc", Key::Escape, Mods { ctrl: true, shift: true, ..none }),
+                ("F11", Key::F(11), none),
+            ] {
+                if ui.button(name).clicked() {
+                    self.session.send(ToHost::Input(InputMsg::Tap { key, mods }));
+                }
+            }
+        });
+    }
+
+    fn pick_files(&self, rt: &tokio::runtime::Handle) {
+        let files = self.session.file_sender();
+        let pick = rfd::AsyncFileDialog::new().set_title("Gönderilecek dosyalar").pick_files();
+        rt.spawn(async move {
+            for f in pick.await.unwrap_or_default() {
+                let _ = files.send(f.path().to_path_buf());
+            }
+        });
+    }
+
+    fn canvas(&mut self, ui: &mut egui::Ui, active: bool) {
+        let Some(tex) = &self.tex else { return };
+        let area = ui.available_rect_before_wrap();
+        self.canvas_top = area.top();
+        let img = egui::vec2(self.size.0 as f32, self.size.1 as f32);
+        let native = 1.0 / ui.ctx().pixels_per_point();
+        let scale = if self.original {
+            native
+        } else {
+            let fit = (area.width() / img.x).min(area.height() / img.y);
+            // Pencerede büyütüp bulandırma; tam ekranda ekranı doldur.
+            if self.fullscreen { fit } else { fit.min(native) }
+        };
+        let size = img * scale;
+        // Taşan eksende konum, farenin alandaki yerine göre kayar.
+        let at = ui.ctx().pointer_latest_pos().unwrap_or(area.center());
+        let origin = |lo: f32, len: f32, need: f32, at: f32| {
+            if need <= len {
+                lo + (len - need) / 2.0
+            } else {
+                lo - (need - len) * ((at - lo) / len).clamp(0.0, 1.0)
+            }
+        };
+        let min = egui::pos2(
+            origin(area.left(), area.width(), size.x, at.x),
+            origin(area.top(), area.height(), size.y, at.y),
+        );
+        let rect = egui::Rect::from_min_size(min, size);
+        let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+        let tint = if active { Color32::WHITE } else { Color32::from_gray(90) };
+        ui.painter().with_clip_rect(area).image(tex.id(), rect, uv, tint);
+        let resp = ui.allocate_rect(area, egui::Sense::click_and_drag());
+        // Klavye odağı görüntüde kalsın; Tab ve oklar araç çubuğuna kaçmasın.
+        if ui.memory(|m| m.focused().is_none()) || resp.is_pointer_button_down_on() {
+            resp.request_focus();
+        }
+        let filter = egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true };
+        ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
+        if active {
+            let hovered = resp.contains_pointer();
+            self.forward(ui.ctx(), rect, hovered, resp.has_focus());
+        } else {
+            self.held.clear();
+        }
+    }
+
+    /// Bu karedeki olayları karşı tarafa iletir.
+    fn forward(&mut self, ctx: &egui::Context, rect: egui::Rect, hovered: bool, focused: bool) {
+        let (events, dropped, window_focus) =
+            ctx.input(|i| (i.events.clone(), i.raw.dropped_files.clone(), i.focused));
+        for f in dropped {
+            self.session.send_file(f.path().to_path_buf());
+        }
+        let send = |m| self.session.send(ToHost::Input(m));
+        if !window_focus {
+            for button in self.held.drain(..) {
+                send(InputMsg::Button { button, down: false, mods: Mods::default() });
+            }
+        }
+        let norm = |p: egui::Pos2| {
+            let f = |v: f32, a: f32, len: f32| ((v - a) / len * 65535.0).clamp(0.0, 65535.0) as u16;
+            (f(p.x, rect.min.x, rect.width()), f(p.y, rect.min.y, rect.height()))
+        };
+        for e in events {
+            match e {
+                egui::Event::PointerMoved(p) if hovered || !self.held.is_empty() => {
+                    let n = norm(p);
+                    if self.last_move != Some(n) {
+                        self.last_move = Some(n);
+                        send(InputMsg::Move { x: n.0, y: n.1 });
+                    }
+                }
+                egui::Event::PointerButton { pos, button, pressed, modifiers } => {
+                    let button = match button {
+                        egui::PointerButton::Primary => Button::Left,
+                        egui::PointerButton::Secondary => Button::Right,
+                        egui::PointerButton::Middle => Button::Middle,
+                        egui::PointerButton::Extra1 => Button::Back,
+                        egui::PointerButton::Extra2 => Button::Forward,
+                    };
+                    if pressed && hovered && rect.contains(pos) {
+                        let n = norm(pos);
+                        self.last_move = Some(n);
+                        send(InputMsg::Move { x: n.0, y: n.1 });
+                        self.held.push(button);
+                        send(InputMsg::Button { button, down: true, mods: mods(modifiers) });
+                    } else if !pressed && self.held.contains(&button) {
+                        self.held.retain(|b| *b != button);
+                        send(InputMsg::Button { button, down: false, mods: Mods::default() });
+                    }
+                }
+                egui::Event::MouseWheel { unit, delta, .. } if hovered => {
+                    self.scroll += match unit {
+                        egui::MouseWheelUnit::Point => delta / 40.0,
+                        egui::MouseWheelUnit::Line => delta,
+                        egui::MouseWheelUnit::Page => delta * 10.0,
+                    };
+                    let (x, y) = (self.scroll.x.trunc(), self.scroll.y.trunc());
+                    self.scroll -= egui::vec2(x, y);
+                    if x != 0.0 || y != 0.0 {
+                        // egui'de yukarı pozitif, enigo'da aşağı pozitif.
+                        send(InputMsg::Scroll { dx: -x as i16, dy: -y as i16 });
+                    }
+                }
+                _ if !focused => {}
+                egui::Event::Paste(text) => {
+                    self.session.send(ToHost::Clipboard(text));
+                    // Uzak panonun yazılması için pano mesajı önce gider.
+                    shortcut(&self.session, 'v');
+                }
+                egui::Event::Copy => shortcut(&self.session, 'c'),
+                egui::Event::Cut => shortcut(&self.session, 'x'),
+                other => {
+                    if let Some(m) = key_event(&other) {
+                        send(m);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn menu_button(ui: &mut egui::Ui, ico: char, text: &str, tip: &str) -> egui::Response {
+    let r = button(ui, Kind::Plain, Some(ico), &format!("{text}  "), None);
+    let at = r.rect.right_center() - egui::vec2(12.0, 0.0);
+    ui.painter().text(at, egui::Align2::CENTER_CENTER, icon::CARET, icons(11.0), pal(ui).muted);
+    r.on_hover_text(tip)
+}
+
+/// Bağlantı koptuğunda son görüntünün üstünde durur; vazgeçilirse `true`.
+fn reconnecting(ctx: &egui::Context, attempt: u32, why: &str) -> bool {
+    egui::Area::new(egui::Id::unique("kopuk"))
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            let p = pal(ui);
+            egui::Frame::popup(ui.style()).inner_margin(24).show(ui, |ui| {
+                ui.set_width(320.0);
+                ui.vertical_centered(|ui| {
+                    ui.add(egui::Spinner::new().size(32.0).color(p.accent));
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Yeniden bağlanılıyor").font(semi(17.0)).color(p.text));
+                    muted(ui, format!("Deneme {attempt} · {why}"));
+                    ui.add_space(8.0);
+                    button(ui, Kind::Plain, None, "Vazgeç", Some(120.0)).clicked()
+                })
+                .inner
+            })
+            .inner
+        })
+        .inner
+}
+
+fn shortcut(s: &Session, c: char) {
+    let mods = Mods { command: true, ..Default::default() };
+    s.send(ToHost::Input(InputMsg::Tap { key: Key::Char(c), mods }));
+}
+
+fn mods(m: egui::Modifiers) -> Mods {
+    Mods {
+        command: m.command,
+        // egui, macOS dışında Ctrl'yi her iki alanda da bildirir.
+        ctrl: m.ctrl && !m.command,
+        alt: m.alt,
+        shift: m.shift,
+    }
+}
+
+/// Yazılabilir karakterler `Text` olarak (klavye düzeninden bağımsız), kısayollar
+/// ve özel tuşlar `Tap` olarak gider. macOS'ta Option karakter üretmek içindir.
+fn key_event(e: &egui::Event) -> Option<InputMsg> {
+    match e {
+        egui::Event::Text(t) => Some(InputMsg::Text(t.clone())),
+        egui::Event::Key { key, pressed: true, modifiers, .. } => {
+            let key = map_key(*key)?;
+            let chord = modifiers.ctrl
+                || modifiers.command
+                || (modifiers.alt && !cfg!(target_os = "macos"));
+            if matches!(key, Key::Char(_)) && !chord {
+                return None; // Text olayı ayrıca gelir.
+            }
+            if key == Key::F(11) && modifiers.shift {
+                return None; // Yerel tam ekran kısayolu.
+            }
+            Some(InputMsg::Tap { key, mods: mods(*modifiers) })
+        }
+        _ => None,
+    }
+}
+
+fn map_key(k: egui::Key) -> Option<Key> {
+    use egui::Key as E;
+    Some(match k {
+        E::Enter => Key::Enter,
+        E::Tab => Key::Tab,
+        E::Backspace => Key::Backspace,
+        E::Escape => Key::Escape,
+        E::Insert => Key::Insert,
+        E::Delete => Key::Delete,
+        E::Home => Key::Home,
+        E::End => Key::End,
+        E::PageUp => Key::PageUp,
+        E::PageDown => Key::PageDown,
+        E::ArrowLeft => Key::Left,
+        E::ArrowRight => Key::Right,
+        E::ArrowUp => Key::Up,
+        E::ArrowDown => Key::Down,
+        E::Space => Key::Char(' '),
+        k => {
+            let s = k.symbol_or_name();
+            let mut c = s.chars();
+            match (c.next()?, c.next()) {
+                (ch, None) => Key::Char(ch.to_ascii_lowercase()),
+                ('F', Some(_)) => Key::F(s[1..].parse().ok()?),
+                _ => return None,
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys() {
+        assert_eq!(map_key(egui::Key::A), Some(Key::Char('a')));
+        assert_eq!(map_key(egui::Key::F), Some(Key::Char('f')));
+        assert_eq!(map_key(egui::Key::F5), Some(Key::F(5)));
+        assert_eq!(map_key(egui::Key::Num7), Some(Key::Char('7')));
+        assert_eq!(map_key(egui::Key::ShiftLeft), None);
+        let ev = |key, modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        assert_eq!(key_event(&ev(egui::Key::A, egui::Modifiers::SHIFT)), None);
+        assert!(key_event(&ev(egui::Key::A, egui::Modifiers::CTRL)).is_some());
+        assert!(key_event(&ev(egui::Key::Tab, egui::Modifiers::SHIFT)).is_some());
+    }
+}

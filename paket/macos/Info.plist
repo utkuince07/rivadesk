@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>com.rivadesk.app</string>
+    <key>CFBundleName</key><string>Riva Desk</string>
+    <key>CFBundleDisplayName</key><string>Riva Desk</string>
+    <key>CFBundleExecutable</key><string>rivadesk</string>
+    <key>CFBundleIconFile</key><string>rivadesk</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleShortVersionString</key><string>@SURUM@</string>
+    <key>CFBundleVersion</key><string>@SURUM@</string>
+    <key>CFBundleDevelopmentRegion</key><string>tr</string>
+    <key>LSMinimumSystemVersion</key><string>12.3</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Aynı ağdaki bilgisayarlara bağlanmak ve onlardan gelen bağlantıları almak için gerekir.</string>
+</dict>
+</plist>

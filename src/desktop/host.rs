@@ -1,0 +1,713 @@
+//! Kontrol edilen taraf: bağlantı kabulü, onay, ekran gönderimi, girdi uygulama.
+use crate::capture::{FrameEncoder, Geometry, ScreenSource};
+use crate::crypto::{handshake_host, HostHandshake, SecureReader, SecureWriter};
+use crate::files::Incoming;
+use crate::input::InputSink;
+use crate::proto::*;
+use crate::{clip, relay};
+use anyhow::{bail, Context, Result};
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, oneshot, watch, Notify};
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Perms {
+    pub input: bool,
+    pub clipboard: bool,
+    pub files: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RelayStatus {
+    Off,
+    Connecting,
+    Online(u32),
+    Failed(String),
+}
+
+pub struct Request {
+    pub name: String,
+    pub address: String,
+    pub at: Instant,
+    pub reply: oneshot::Sender<bool>,
+}
+
+#[derive(Clone)]
+pub struct Active {
+    pub name: String,
+    pub address: String,
+    pub since: Instant,
+}
+
+#[derive(Clone)]
+pub struct LogEntry {
+    pub at: Instant,
+    pub good: bool,
+    pub text: String,
+}
+
+struct Resume {
+    token: [u8; 16],
+    /// Oturum sürerken `None`.
+    until: Option<Instant>,
+}
+
+/// Arayüz ile paylaşılan durum.
+pub struct HostState {
+    pub password: String,
+    pub perms: Perms,
+    pub auto_accept: bool,
+    pub relay: RelayStatus,
+    pub direct: Result<(), String>,
+    pub request: Option<Request>,
+    pub active: Option<Active>,
+    pub log: Vec<LogEntry>,
+    resume: Option<Resume>,
+    failures: u32,
+    locked_until: Option<Instant>,
+}
+
+type ScreenFactory = Box<dyn Fn() -> Result<Box<dyn ScreenSource>> + Send + Sync>;
+type InputFactory = Box<dyn Fn() -> Result<Box<dyn InputSink>> + Send + Sync>;
+
+pub struct Host {
+    pub state: Mutex<HostState>,
+    pub relay_addr: watch::Sender<String>,
+    pub direct_on: watch::Sender<bool>,
+    pub direct_port: u16,
+    pub download_dir: PathBuf,
+    pub name: String,
+    /// Durum değişince arayüzü uyandırır.
+    pub on_change: Mutex<Box<dyn Fn() + Send>>,
+    /// Aktarıcı yeni kimlik verince çağrılır.
+    pub on_id: Mutex<Box<dyn Fn(u32) + Send>>,
+    kick: Notify,
+    replace: Notify,
+    screen: ScreenFactory,
+    input: InputFactory,
+}
+
+pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
+/// Kopan istemcinin yeniden onay istemeden dönebileceği süre.
+const RESUME_WINDOW: Duration = Duration::from_secs(15 * 60);
+const FREE_ATTEMPTS: u32 = 5;
+/// Görüntüleyiciye onaylanmadan gönderilebilecek kare sayısı.
+const IN_FLIGHT: u64 = 2;
+const FRAME_TIME: Duration = Duration::from_millis(33);
+
+impl Host {
+    pub fn new(password: String, auto_accept: bool, relay: String, direct: bool) -> Self {
+        Self {
+            state: Mutex::new(HostState {
+                password,
+                perms: Perms { input: true, clipboard: true, files: true },
+                auto_accept,
+                relay: RelayStatus::Off,
+                direct: Ok(()),
+                request: None,
+                active: None,
+                log: vec![],
+                resume: None,
+                failures: 0,
+                locked_until: None,
+            }),
+            relay_addr: watch::channel(relay).0,
+            direct_on: watch::channel(direct).0,
+            direct_port: DIRECT_PORT,
+            download_dir: crate::files::download_dir(),
+            name: hostname::get()
+                .map(|h| h.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| "bilgisayar".into()),
+            on_change: Mutex::new(Box::new(|| {})),
+            on_id: Mutex::new(Box::new(|_| {})),
+            kick: Notify::new(),
+            replace: Notify::new(),
+            screen: Box::new(crate::capture::open),
+            input: Box::new(crate::input::open),
+        }
+    }
+
+    /// Testlerde sahte ekran ve girdi kullanmak için.
+    pub fn with_devices(mut self, screen: ScreenFactory, input: InputFactory) -> Self {
+        self.screen = screen;
+        self.input = input;
+        self
+    }
+
+    pub fn update<T>(&self, f: impl FnOnce(&mut HostState) -> T) -> T {
+        let r = f(&mut self.state.lock().unwrap());
+        (self.on_change.lock().unwrap())();
+        r
+    }
+
+    fn log(&self, good: bool, line: String) {
+        eprintln!("host: {line}");
+        self.update(|s| {
+            s.log.push(LogEntry { at: Instant::now(), good, text: line });
+            if s.log.len() > 200 {
+                s.log.remove(0);
+            }
+        });
+    }
+
+    /// Oturumu bu bilgisayardan bitirir; karşı taraf ancak yeni onayla dönebilir.
+    pub fn disconnect(&self) {
+        self.state.lock().unwrap().resume = None;
+        self.kick.notify_waiters();
+    }
+
+    pub async fn run(self: Arc<Self>) {
+        tokio::join!(self.clone().relay_loop(), self.clone().direct_loop());
+    }
+
+    async fn direct_loop(self: Arc<Self>) {
+        let mut on = self.direct_on.subscribe();
+        loop {
+            if !*on.borrow_and_update() {
+                self.update(|s| s.direct = Ok(()));
+                if on.changed().await.is_err() {
+                    return;
+                }
+                continue;
+            }
+            // Çift yığınlı soket yoksa yalnızca IPv4 dinle.
+            let listener = match TcpListener::bind(("::", self.direct_port)).await {
+                Ok(l) => Ok(l),
+                Err(_) => TcpListener::bind(("0.0.0.0", self.direct_port)).await,
+            };
+            match listener {
+                Ok(l) => {
+                    self.update(|s| s.direct = Ok(()));
+                    tokio::select! {
+                        _ = self.clone().accept_direct(l) => {}
+                        r = on.changed() => if r.is_err() { return },
+                    }
+                }
+                Err(e) => {
+                    let why = match e.kind() {
+                        std::io::ErrorKind::AddrInUse => {
+                            format!("Port {} başka bir programda açık", self.direct_port)
+                        }
+                        _ => format!("Port {} açılamadı: {e}", self.direct_port),
+                    };
+                    self.update(|s| s.direct = Err(why));
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_secs(10)) => {}
+                        r = on.changed() => if r.is_err() { return },
+                    }
+                }
+            }
+        }
+    }
+
+    pub async fn accept_direct(self: Arc<Self>, l: TcpListener) {
+        // Doğrulanmamış bağlantılar kaynak tüketmesin.
+        let slots = Arc::new(tokio::sync::Semaphore::new(16));
+        loop {
+            let permit = slots.clone().acquire_owned().await.expect("kapatılmaz");
+            match l.accept().await {
+                Ok((s, a)) => {
+                    let me = self.clone();
+                    tokio::spawn(async move {
+                        let _permit = permit;
+                        me.session(s, a.ip().to_canonical().to_string()).await;
+                    });
+                }
+                Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
+            }
+        }
+    }
+
+    async fn relay_loop(self: Arc<Self>) {
+        let mut addr_rx = self.relay_addr.subscribe();
+        let mut backoff = 1;
+        loop {
+            let addr = addr_rx.borrow_and_update().trim().to_string();
+            if addr.is_empty() {
+                self.update(|s| s.relay = RelayStatus::Off);
+                if addr_rx.changed().await.is_err() {
+                    return;
+                }
+                continue;
+            }
+            let addr = with_port(&addr, RELAY_PORT);
+            self.update(|s| s.relay = RelayStatus::Connecting);
+            let started = Instant::now();
+            tokio::select! {
+                r = self.clone().relay_once(&addr) => {
+                    let e = r.err().map(|e| e.to_string()).unwrap_or_default();
+                    self.update(|s| s.relay = RelayStatus::Failed(e));
+                }
+                r = addr_rx.changed() => {
+                    if r.is_err() { return }
+                    backoff = 1;
+                    continue;
+                }
+            }
+            if started.elapsed() > Duration::from_secs(60) {
+                backoff = 1;
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(backoff)) => {}
+                r = addr_rx.changed() => if r.is_err() { return },
+            }
+            backoff = (backoff * 2).min(30);
+        }
+    }
+
+    async fn relay_once(self: Arc<Self>, addr: &str) -> Result<()> {
+        let (token, id) = identity().context("ayarlar okunamadı")?;
+        let mut s = relay::dial(addr).await?;
+        send(&mut s, &RelayReq::Register { token, id }).await?;
+        let (mut r, mut w) = s.split();
+        let reader = async {
+            loop {
+                match tokio::time::timeout(Duration::from_secs(45), recv(&mut r))
+                    .await
+                    .context("Aktarıcı yanıt vermiyor")??
+                {
+                    RelayResp::Registered { id } => {
+                        (self.on_id.lock().unwrap())(id);
+                        self.update(|s| s.relay = RelayStatus::Online(id));
+                    }
+                    RelayResp::Incoming { sid } => {
+                        let (me, addr) = (self.clone(), addr.to_string());
+                        tokio::spawn(async move {
+                            if let Ok(s) = relay::open(&addr, RelayReq::Accept { sid }).await {
+                                me.session(s, "aktarıcı üzerinden".into()).await;
+                            }
+                        });
+                    }
+                    RelayResp::Pong => {}
+                    RelayResp::Error(e) => bail!(e),
+                    RelayResp::Ready => bail!("beklenmeyen yanıt"),
+                }
+            }
+        };
+        let pinger = async {
+            loop {
+                tokio::time::sleep(Duration::from_secs(15)).await;
+                send(&mut w, &RelayReq::Ping).await?;
+            }
+        };
+        tokio::select! { r = reader => r, r = pinger => r }
+    }
+
+    async fn session(self: Arc<Self>, s: TcpStream, address: String) {
+        if let Err(e) = self.clone().session_inner(s, &address).await {
+            self.log(false, format!("{address}: {e:#}"));
+        }
+    }
+
+    async fn session_inner(self: Arc<Self>, s: TcpStream, address: &str) -> Result<()> {
+        s.set_nodelay(true)?;
+        let password = {
+            let mut st = self.state.lock().unwrap();
+            if st.locked_until.is_some_and(|t| t > Instant::now()) {
+                bail!("çok fazla hatalı parola; bağlantı reddedildi");
+            }
+            // Denemeyi baştan say: eşzamanlı bağlantılar sınırı aşamasın.
+            st.failures += 1;
+            if st.failures >= FREE_ATTEMPTS {
+                let secs = 30u64 << (st.failures - FREE_ATTEMPTS).min(7);
+                st.locked_until = Some(Instant::now() + Duration::from_secs(secs));
+            }
+            st.password.clone()
+        };
+        let (r, w) = s.into_split();
+        let (mut r, mut w) = match handshake_host(r, w, &password).await {
+            Ok(HostHandshake::Ok(r, w)) => {
+                self.update(|s| (s.failures, s.locked_until) = (0, None));
+                (r, w)
+            }
+            Ok(HostHandshake::WrongPassword) => bail!("hatalı parola"),
+            // Parola denenmeden kopan bağlantı (ör. port taraması) sayılmaz.
+            Err(e) => {
+                self.update(|s| {
+                    s.failures = s.failures.saturating_sub(1);
+                    if s.failures < FREE_ATTEMPTS {
+                        s.locked_until = None;
+                    }
+                });
+                return Err(e);
+            }
+        };
+        let hello = tokio::time::timeout(Duration::from_secs(10), r.recv()).await??;
+        let ToHost::Hello { name, version, resume } = hello else { bail!("beklenmeyen mesaj") };
+        let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
+
+        let reject = if version != VERSION {
+            Some("Sürümler uyumsuz, iki tarafı da güncelleyin")
+        } else {
+            self.approve(&name, address, resume).await.err()
+        };
+        if let Some(why) = reject {
+            w.send(&ToViewer::Rejected(why.into())).await?;
+            // Mesaj ulaşmadan bağlantıyı koparma.
+            let _ = tokio::time::timeout(Duration::from_secs(3), async {
+                while r.recv::<ToHost>().await.is_ok() {}
+            })
+            .await;
+            bail!("{name}: {why}");
+        }
+        self.log(true, format!("{name} ({address}) bağlandı"));
+        let result = self.clone().stream(r, w).await;
+        self.update(|s| {
+            s.active = None;
+            if let Some(r) = &mut s.resume {
+                r.until = Some(Instant::now() + RESUME_WINDOW);
+            }
+        });
+        let why = result.err().map(|e| format!(": {e:#}")).unwrap_or_default();
+        self.log(true, format!("{name} oturumu bitti{why}"));
+        Ok(())
+    }
+
+    /// Kullanıcı onayı; başarılıysa oturum yuvası ayrılmış olur.
+    async fn approve(
+        &self,
+        name: &str,
+        address: &str,
+        resume: Option<[u8; 16]>,
+    ) -> Result<(), &'static str> {
+        let resumed = |s: &HostState| {
+            s.resume.as_ref().is_some_and(|r| {
+                Some(r.token) == resume && r.until.is_none_or(|t| t > Instant::now())
+            })
+        };
+        if resumed(&self.state.lock().unwrap()) {
+            // Eski bağlantının koptuğunu henüz fark etmemiş olabiliriz: yerini al.
+            for _ in 0..100 {
+                let taken = self.update(|s| {
+                    let ok = s.active.is_none() && resumed(s);
+                    if ok {
+                        s.active = Some(Active {
+                            name: name.into(),
+                            address: address.into(),
+                            since: Instant::now(),
+                        });
+                    }
+                    ok
+                });
+                if taken {
+                    return Ok(());
+                }
+                self.replace.notify_waiters();
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+        let rx = self.update(|s| {
+            if s.active.is_some() || s.request.as_ref().is_some_and(|r| !r.reply.is_closed()) {
+                return Err("Bilgisayar şu anda başka bir oturumda");
+            }
+            let active =
+                Active { name: name.into(), address: address.into(), since: Instant::now() };
+            if s.auto_accept {
+                s.active = Some(active);
+                return Ok(None);
+            }
+            let (reply, rx) = oneshot::channel();
+            s.request = Some(Request {
+                name: name.into(),
+                address: address.into(),
+                at: Instant::now(),
+                reply,
+            });
+            Ok(Some((rx, active)))
+        })?;
+        let Some((rx, active)) = rx else { return Ok(()) };
+        let answer = tokio::time::timeout(APPROVAL_TIMEOUT, rx).await;
+        self.update(|s| {
+            s.request = None;
+            match answer {
+                Ok(Ok(true)) => {
+                    s.active = Some(active);
+                    Ok(())
+                }
+                Ok(_) => Err("Karşı taraf isteği reddetti"),
+                Err(_) => Err("Karşı taraf isteği yanıtlamadı"),
+            }
+        })
+    }
+
+    async fn stream<R, W>(self: Arc<Self>, mut r: SecureReader<R>, mut w: SecureWriter<W>) -> Result<()>
+    where
+        R: tokio::io::AsyncRead + Unpin,
+        W: tokio::io::AsyncWrite + Unpin,
+    {
+        let shared = Arc::new(StreamShared::default());
+        // Oturum hangi yoldan biterse bitsin yakalama durur.
+        let _stop = StopOnDrop(shared.clone());
+        let (frame_tx, mut frame_rx) = mpsc::channel::<ToViewer>(16);
+        let (ctl_tx, mut ctl_rx) = mpsc::unbounded_channel::<ToViewer>();
+        let (info_tx, info_rx) = oneshot::channel();
+
+        let (me, sh) = (self.clone(), shared.clone());
+        std::thread::spawn(move || me.capture_thread(sh, info_tx, frame_tx));
+        let monitors = info_rx.await.context("yakalama başlamadı")??;
+        let _awake = crate::platform::KeepAwake::new();
+        let resume = rand::random();
+        self.update(|s| s.resume = Some(Resume { token: resume, until: None }));
+        w.send(&ToViewer::Accepted(HostInfo {
+            resume,
+            name: self.name.clone(),
+            os: std::env::consts::OS.into(),
+            monitors,
+        }))
+        .await?;
+
+        let (input_tx, input_rx) = std::sync::mpsc::channel::<InputMsg>();
+        let (me, sh, ctl) = (self.clone(), shared.clone(), ctl_tx.clone());
+        std::thread::spawn(move || me.input_thread(sh, input_rx, ctl));
+
+        let (me, ctl) = (self.clone(), ctl_tx.clone());
+        let clip_tx = clip::spawn(move |t| {
+            if me.state.lock().unwrap().perms.clipboard {
+                let _ = ctl.send(ToViewer::Clipboard(t));
+            }
+        });
+
+        let writer = async {
+            let mut ping = tokio::time::interval(PING_EVERY);
+            loop {
+                let msg = tokio::select! {
+                    biased;
+                    Some(m) = ctl_rx.recv() => m,
+                    _ = ping.tick() => ToViewer::Ping,
+                    m = frame_rx.recv() => m.context("ekran yakalama durdu")?,
+                };
+                tokio::time::timeout(DEAD_AFTER, w.send(&msg))
+                    .await
+                    .context("bağlantı yanıt vermiyor")??;
+                if matches!(msg, ToViewer::Rejected(_)) {
+                    bail!("bağlantı bu bilgisayardan kesildi");
+                }
+            }
+        };
+        let reader = async {
+            let mut file: Option<Incoming> = None;
+            loop {
+                let msg = tokio::time::timeout(DEAD_AFTER, r.recv())
+                    .await
+                    .context("bağlantı yanıt vermiyor")??;
+                let perms = self.state.lock().unwrap().perms;
+                match msg {
+                    ToHost::Ping(t) => {
+                        let _ = ctl_tx.send(ToViewer::Pong(t));
+                    }
+                    ToHost::Hello { .. } => {}
+                    ToHost::Ack(n) => shared.with(|s| s.acked = s.acked.max(n)),
+                    ToHost::Quality(q) => shared.with(|s| s.quality = Some(q)),
+                    ToHost::Monitor(m) => shared.with(|s| s.monitor = m as usize),
+                    // Tuşu bırakma her zaman geçerli: izin kapanınca basılı kalmasın.
+                    ToHost::Input(m)
+                        if perms.input
+                            || matches!(m, InputMsg::Button { down: false, .. }) =>
+                    {
+                        let _ = input_tx.send(m);
+                    }
+                    ToHost::Clipboard(t) if perms.clipboard && t.len() <= MAX_CLIPBOARD => {
+                        let _ = clip_tx.send(t);
+                    }
+                    ToHost::Input(_) | ToHost::Clipboard(_) => {}
+                    m @ (ToHost::FileBegin { .. } | ToHost::FileChunk(_) | ToHost::FileEnd) => {
+                        if let Some(note) = self.file_msg(&mut file, m, perms.files) {
+                            self.log(true, note.clone());
+                            let _ = ctl_tx.send(ToViewer::Notice(note));
+                        }
+                    }
+                }
+            }
+        };
+        let result: Result<()> = tokio::select! {
+            r = writer => r,
+            r = reader => r,
+            // Çerçeve yarım kalmasın diye veda mesajını yazıcı gönderir.
+            _ = async {
+                self.kick.notified().await;
+                let _ = ctl_tx.send(ToViewer::Rejected("Karşı taraf bağlantıyı kesti".into()));
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            } => Ok(()),
+            _ = self.replace.notified() => bail!("aynı kişi yeniden bağlandı"),
+        };
+        result
+    }
+
+    /// Dosya mesajını işler; kullanıcıya bildirilecek bir şey varsa döndürür.
+    fn file_msg(&self, file: &mut Option<Incoming>, m: ToHost, allowed: bool) -> Option<String> {
+        if !allowed {
+            *file = None;
+            return matches!(m, ToHost::FileBegin { .. })
+                .then(|| "Dosya aktarımına izin verilmiyor".into());
+        }
+        let r = match m {
+            ToHost::FileBegin { name, size } => {
+                Incoming::begin(&self.download_dir, &name, size).map(|f| {
+                    *file = Some(f);
+                    None
+                })
+            }
+            // Hata olduysa geri kalan parçalar sessizce atlanır.
+            ToHost::FileChunk(d) => match file {
+                Some(f) => f.chunk(&d).map(|_| None),
+                None => Ok(None),
+            },
+            _ => match file.take() {
+                Some(f) => f.finish().map(|p| Some(format!("Dosya kaydedildi: {}", p.display()))),
+                None => Ok(None),
+            },
+        };
+        r.unwrap_or_else(|e| {
+            *file = None;
+            Some(format!("Dosya alınamadı: {e:#}"))
+        })
+    }
+
+    fn capture_thread(
+        &self,
+        shared: Arc<StreamShared>,
+        info: oneshot::Sender<Result<Vec<String>>>,
+        out: mpsc::Sender<ToViewer>,
+    ) {
+        let mut screen = match (self.screen)().and_then(|mut s| Ok((s.monitors()?, s))) {
+            Ok((m, s)) => {
+                let _ = info.send(Ok(m));
+                s
+            }
+            Err(e) => {
+                let _ = info.send(Err(e));
+                return;
+            }
+        };
+        let mut enc = FrameEncoder::new(Quality::Balanced);
+        let (mut sent, mut monitor, mut errors) = (0u64, 0, 0);
+        loop {
+            let started = Instant::now();
+            {
+                let mut s = shared.inner.lock().unwrap();
+                while !s.stop && sent.saturating_sub(s.acked) >= IN_FLIGHT {
+                    s = shared.cond.wait(s).unwrap();
+                }
+                if s.stop {
+                    return;
+                }
+                if monitor != s.monitor {
+                    monitor = s.monitor;
+                    enc.reset();
+                }
+                if let Some(q) = s.quality.take() {
+                    enc.quality = q;
+                    enc.reset();
+                }
+            }
+            let msgs = screen.grab(monitor).and_then(|shot| {
+                shared.with(|s| s.geometry = shot.geometry);
+                enc.encode(shot)
+            });
+            match msgs {
+                Ok(msgs) => {
+                    errors = 0;
+                    if !msgs.is_empty() {
+                        sent += 1;
+                        for m in msgs.into_iter().chain([ToViewer::FrameEnd(sent)]) {
+                            if out.blocking_send(m).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                }
+                // Kilit ekranı gibi geçici hatalarda bekle, kalıcıysa bırak.
+                Err(e) => {
+                    errors += 1;
+                    if errors == 1 {
+                        let _ = out.blocking_send(ToViewer::Notice(format!("{e:#}")));
+                    }
+                    if errors > 60 {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+            }
+            std::thread::sleep(FRAME_TIME.saturating_sub(started.elapsed()));
+        }
+    }
+
+    fn input_thread(
+        &self,
+        shared: Arc<StreamShared>,
+        rx: std::sync::mpsc::Receiver<InputMsg>,
+        ctl: mpsc::UnboundedSender<ToViewer>,
+    ) {
+        let mut sink = match (self.input)() {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = ctl.send(ToViewer::Notice(format!("Fare/klavye kullanılamıyor: {e:#}")));
+                return;
+            }
+        };
+        let mut warned = false;
+        let mut next = rx.recv().ok();
+        while let Some(mut msg) = next.take() {
+            // Birikmiş fare hareketlerinden yalnızca sonuncusu uygulanır.
+            while let InputMsg::Move { .. } = msg {
+                match rx.try_recv() {
+                    Ok(m @ InputMsg::Move { .. }) => msg = m,
+                    Ok(m) => {
+                        next = Some(m);
+                        break;
+                    }
+                    Err(_) => break,
+                }
+            }
+            let g = shared.with(|s| s.geometry);
+            if let Err(e) = sink.apply(msg, g) {
+                eprintln!("host: girdi: {e:#}");
+                if !warned {
+                    warned = true;
+                    let _ = ctl.send(ToViewer::Notice(format!("Girdi uygulanamadı: {e:#}")));
+                }
+            }
+            if next.is_none() {
+                next = rx.recv().ok();
+            }
+        }
+        sink.release_all();
+    }
+}
+
+fn identity() -> Result<([u8; 32], Option<u32>)> {
+    let c = crate::config::Config::load()?;
+    Ok((c.token, c.id))
+}
+
+#[derive(Default)]
+struct StreamInner {
+    stop: bool,
+    acked: u64,
+    monitor: usize,
+    quality: Option<Quality>,
+    geometry: Geometry,
+}
+
+#[derive(Default)]
+struct StreamShared {
+    inner: Mutex<StreamInner>,
+    cond: Condvar,
+}
+
+impl StreamShared {
+    fn with<T>(&self, f: impl FnOnce(&mut StreamInner) -> T) -> T {
+        let r = f(&mut self.inner.lock().unwrap());
+        self.cond.notify_all();
+        r
+    }
+}
+
+struct StopOnDrop(Arc<StreamShared>);
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.with(|s| s.stop = true);
+    }
+}

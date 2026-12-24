@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Riva Desk
+GenericName=Uzak Masaüstü
+Comment=Başka bir bilgisayarın ekranını görün ve yönetin
+Exec=rivadesk
+Icon=rivadesk
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=uzak;masaüstü;remote;desktop;ekran;paylaş;
+StartupWMClass=rivadesk
+StartupNotify=true

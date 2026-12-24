@@ -1,0 +1,54 @@
+[package]
+name = "rivadesk"
+version = "0.4.0"
+edition = "2021"
+description = "AnyDesk benzeri, uçtan uca şifreli uzak masaüstü"
+
+[dependencies]
+anyhow = "1"
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+hostname = "0.4"
+postcard = { version = "1", features = ["use-std"] }
+rand = "0.8"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+spake2 = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "fs"] }
+zune-jpeg = "0.5"
+
+# Telefonda arayüz Java ile yazılıdır (bkz. android/); burada yalnızca çekirdek derlenir.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", default-features = false }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+arboard = { version = "3", default-features = false }
+clap = { version = "4", features = ["derive"] }
+dirs = "6"
+eframe = { version = "0.38", features = ["glow"] }
+enigo = "0.6"
+image = { version = "0.25", default-features = false, features = ["png"] }
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+rfd = "0.17"
+xcap = "0.11"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+ashpd = { version = "0.14.3", default-features = false, features = ["async-io", "remote_desktop", "screencast"] }
+pipewire = "0.10.1"
+pollster = "1"
+xkeysym = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = "0.3"
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+strip = true

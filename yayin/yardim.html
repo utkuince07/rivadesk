@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Riva Desk yardım</title>
+<meta name="claude:search" content="Riva Desk uzak masaüstü programının Türkçe yardım sayfası. Windows, macOS, Linux ve Android kurulumu, ilk bağlantı, internet için aktarıcı sunucu kurma, kısayollar ve sorun giderme adımlarını anlatır. Solda bölüm bağlantıları olan sade kılavuz.">
+<meta name="description" content="Riva Desk kurulumu, ilk bağlantı, internet üzerinden bağlanma ve sorun giderme.">
+<link rel="icon" href="varlik/simge.svg" type="image/svg+xml">
+<link rel="stylesheet" href="varlik/site.css">
+</head>
+<body>
+<header><div class="in">
+  <a class="logo" href="index.html"><img src="varlik/simge.svg" width="32" height="32" alt="">Riva Desk</a>
+  <nav aria-label="Ana menü"><a href="index.html#telefon">Telefondan</a><a href="index.html#guvenlik">Güvenlik</a><a class="keep" href="yardim.html" aria-current="page">Yardım</a><a class="keep" href="index.html#indir">İndir</a></nav>
+</div></header>
+<main class="band"><div class="in">
+  <h1>Yardım</h1>
+  <p class="lead" style="margin-bottom:56px">Kurulumdan internet üzerinden bağlanmaya kadar gereken adımlar.</p>
+  <div class="doc">
+  <aside><nav aria-label="Bu sayfada"><a href="#kurulum">Kurulum</a><a href="#baglanti">İlk bağlantı</a><a href="#internet">İnternet üzerinden</a><a href="#onaysiz">Kendi bilgisayarınız</a><a href="#kisayol">Kısayollar</a><a href="#sorun">Sorun giderme</a></nav></aside>
+  <div>
+    <section id="kurulum"><h2>Kurulum</h2>
+      <h3>Windows</h3>
+      <ol><li>Zip dosyasını açın, RivaDesk.exe'yi istediğiniz klasöre taşıyın.</li><li>Çift tıklayın. Mavi uyarı çıkarsa “Ek bilgi”, sonra “Yine de çalıştır” deyin.</li><li>Güvenlik duvarı sorarsa özel ağlar için izin verin.</li></ol>
+      <h3>macOS</h3>
+      <ol><li>Zip'i açın, Riva Desk'i Uygulamalar klasörüne taşıyıp açın.</li><li>Engellenirse Sistem Ayarları, Gizlilik ve Güvenlik bölümünde en alttaki “Yine de Aç” düğmesine basın.</li><li>Bu Mac'e bağlanılacaksa aynı bölümden Ekran Kaydı ve Erişilebilirlik iznini verip programı yeniden açın.</li></ol>
+      <p>Programı güncelleyince bu iki izin yeniden istenir. macOS sürümü deneme aşamasındadır.</p>
+      <h3>Linux</h3>
+      <p>Ubuntu, Debian ve Mint:</p><pre><code>sudo apt install ./rivadesk_0.4.0_amd64.deb</code></pre>
+      <p>Fedora:</p><pre><code>sudo dnf install ./rivadesk-0.4.0-1.x86_64.rpm</code></pre>
+      <p>Diğer dağıtımlarda AppImage'ı çalıştırılabilir yapıp açın:</p><pre><code>chmod +x RivaDesk-0.4.0-x86_64.AppImage &amp;&amp; ./RivaDesk-0.4.0-x86_64.AppImage</code></pre>
+      <h3>Android</h3>
+      <ol><li>APK dosyasını telefona indirip açın.</li><li>Telefon sorarsa tarayıcınıza “bilinmeyen uygulama yükleme” izni verin.</li></ol>
+    </section>
+    <section id="baglanti"><h2>İlk bağlantı</h2>
+      <p>İki cihaz da aynı Wi-Fi veya kablolu ağdaysa ek ayar gerekmez.</p>
+      <ol><li>Karşı bilgisayarda Riva Desk'i açın. Mavi kartta “Yerel ağ adresi” ve parola yazar.</li><li>Kendi cihazınızda bunları yazıp Bağlan'a basın.</li><li>Karşı tarafta çıkan pencerede “Kabul et” denince ekran açılır.</li></ol>
+      <p>Linux'ta Wayland oturumu varsa sistem ayrıca neyin paylaşılacağını sorar. Fareyi kullanabilmek için o pencerede uzaktan etkileşimi de açın.</p>
+    </section>
+    <section id="internet"><h2>İnternet üzerinden bağlanma</h2>
+      <p>Farklı ağlardaki cihazlar bir aktarıcı sunucuda buluşur. Sunucu yalnızca şifreli veriyi iletir. İnternetten ulaşılabilen küçük bir Linux sunucusu yeterlidir.</p>
+      <ol><li>Sunucuya Riva Desk deb paketini kurun ve TCP 7419 numaralı kapıyı açın.</li><li>Aktarıcıyı başlatın:</li></ol>
+      <pre><code>rivadesk relay --db kimlikler.txt</code></pre>
+      <p>Sunucu yeniden başlayınca kendiliğinden açılması için <code>/etc/systemd/system/rivadesk.service</code> dosyasını oluşturun:</p>
+      <pre><code>[Unit]
+Description=Riva Desk aktarici
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/rivadesk relay --db /var/lib/rivadesk/kimlikler.txt
+DynamicUser=yes
+StateDirectory=rivadesk
+Restart=always
+
+[Install]
+WantedBy=multi-user.target</code></pre>
+      <pre><code>sudo systemctl enable --now rivadesk</code></pre>
+      <p>Sonra her cihazda sunucunun adresini Ayarlar'daki “Aktarıcı sunucu” alanına yazın. Bilgisayarlar 9 haneli birer kimlik alır; artık adres yerine bu kimlik yazılır. <code>kimlikler.txt</code> dosyasını silmeyin, silinirse kimlikler değişir.</p>
+    </section>
+    <section id="onaysiz"><h2>Kendi bilgisayarınıza onaysız bağlanma</h2>
+      <p>Başında kimsenin olmadığı bir bilgisayar için Ayarlar'dan sabit parola belirleyin, onay istemeden kabul etmeyi ve sistemle birlikte başlatmayı açın. Uzun ve başka yerde kullanmadığınız bir parola seçin: bilen herkes bağlanabilir.</p>
+    </section>
+    <section id="kisayol"><h2>Kısayollar</h2>
+      <table class="keys"><tr><td>Shift + F11</td><td>Tam ekranı açar, kapatır</td></tr><tr><td>Tuş gönder</td><td>Alt + Tab, Alt + F4, Ctrl + Shift + Esc gibi, kendi bilgisayarınızın yakalayacağı tuşları karşıya yollar</td></tr><tr><td>Dosyayı pencereye bırakmak</td><td>Karşı bilgisayarın İndirilenler klasörüne gönderir</td></tr></table>
+    </section>
+    <section id="sorun"><h2>Sorun giderme</h2>
+      <h3>Aynı ağda bağlanamıyorum</h3><p>Karşı bilgisayarın güvenlik duvarında TCP 7420 açık olmalı. Misafir Wi-Fi ağları cihazları birbirinden ayırabilir; ana ağa geçin.</p>
+      <h3>“Port 7420 başka bir programda açık” yazıyor</h3><p>Riva Desk iki kez açılmış olabilir. Diğer pencereyi kapatın.</p>
+      <h3>Ekranı görüyorum ama fare çalışmıyor</h3><p>Karşı tarafta “Fare ve klavye” izni kapalı olabilir. Mac'te Erişilebilirlik iznini, Wayland'da uzaktan etkileşim seçeneğini de kontrol edin. Windows'un yönetici pencereleri uzaktan kullanılamaz.</p>
+      <h3>Bazı harfler yazılmıyor</h3><p>Wayland kullanan Linux'ta yalnızca o bilgisayarın klavye düzenindeki harfler yazılabilir. Türkçe harfler için orada Türkçe klavye düzenini ekleyip seçin.</p>
+      <h3>Görüntü takılıyor</h3><p>Oturum penceresindeki kalite menüsünden daha hızlı bir seçenek deneyin.</p>
+    </section>
+  </div></div>
+</div></main>
+<footer><div class="in">
+  <a class="logo" href="index.html"><img src="varlik/simge.svg" width="32" height="32" alt="">Riva Desk</a>
+  <a href="index.html#indir">İndir</a><a href="index.html#guvenlik">Güvenlik</a><a href="yardim.html">Yardım</a>
+  <p>Bu site çerez kullanmaz ve ziyaretçileri izlemez.</p>
+</div></footer>
+</body>
+</html>
