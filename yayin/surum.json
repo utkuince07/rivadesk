@@ -2,26 +2,34 @@
  "dosyalar": {
   "windows": {
    "yol": "indir/RivaDesk-Windows.zip",
-   "boyut": 12204640,
-   "sha256": "b7e50a09bf8b7cf8f328712853927c1a8221722abf16d6da12834f3d6b9929d3"
+   "boyut": 12217107,
+   "sha256": "57dd4c28bf0fef3b236b460276db4f23efbbdd0f7e1f8f442591abc0f436eef0"
   },
   "macos": {
    "yol": "indir/RivaDesk-macOS.zip",
-   "boyut": 22481185,
-   "sha256": "fee3a3716914f5b2a1c1130a5b8514d91d131ca3e4c7a0740efbbb8d525fce24"
+   "boyut": 22471768,
+   "sha256": "2f3ecae695c9b221b9ae06d55f304dec367852bf95f5f4eee72658da06b7c815"
   },
   "android": {
    "yol": "indir/RivaDesk.apk",
    "boyut": 30684569,
-   "sha256": "94896a406df3cd459347932e8275d457a08e4e856e3462fcf070e8cb9fce3ce4"
+   "sha256": "33ffac34ffb26ac61e8321f28b879915b86eee658ec8d11b98d15bf5ce101a55"
   },
   "linux": {
    "yol": "indir/RivaDesk-Linux.AppImage",
-   "boyut": 16345592,
-   "sha256": "c128533d98f61eb5635a034666caeb2d505fecada0e1ad8c00067885ed53f265"
+   "boyut": 16329208,
+   "sha256": "70f06bd1ea452ac2e4cf450134b935f8b1379a3b0dfa5e8716b180b3d0952aa4"
   }
  },
  "surumler": [
+  {
+   "surum": "0.7.1",
+   "tarih": "2026-12-25",
+   "notlar": [
+    "Windows bilgisayarın sesi açılınca çıkan \"ses aygıtı değişti ya da kapandı\" hatası düzeltildi",
+    "Kulaklık takılınca ya da ses çıkışı değişince ses kendiliğinden yeni aygıttan sürer"
+   ]
+  },
   {
    "surum": "0.7.0",
    "tarih": "2026-12-24",
