@@ -32,6 +32,7 @@ for key, name in FILES.items():
                f"{key}-MB": f"{len(data) / 1e6:.1f} MB".replace(".", ",")}
     rows.append(f"<tr><td>{name}</td><td><code>{hashlib.sha256(data).hexdigest()}</code></td></tr>")
 values["OZET"] = "".join(rows)
+values["WIN-SAYI"] = values["WIN-MB"].removesuffix(" MB")
 
 for page in ("index.html", "yardim.html"):
     html = (ROOT / "site" / page).read_text()
