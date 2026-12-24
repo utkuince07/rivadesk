@@ -58,27 +58,51 @@ fn directory() -> String {
     std::env::var("RIVADESK_DIZIN").unwrap_or_else(|_| DIRECTORY.into())
 }
 
+/// Vercel'in saldırı koruması ara sıra tek bir isteği 403 ile geri çevirir; sonraki geçer.
+const RETRY: [Duration; 4] = [
+    Duration::from_millis(500),
+    Duration::from_millis(1000),
+    Duration::from_millis(2000),
+    Duration::from_millis(4000),
+];
+
 async fn ask<T: serde::de::DeserializeOwned>(
-    build: impl FnOnce(&reqwest::Client, String) -> reqwest::RequestBuilder,
+    build: impl Fn(&reqwest::Client, String) -> reqwest::RequestBuilder,
 ) -> Result<T> {
     let request = async {
         let http = reqwest::Client::builder()
             .tls_backend_preconfigured(roots().client_config(default_provider())?)
             .timeout(STEP)
             .build()?;
-        let r = build(&http, directory()).send().await?.error_for_status()?;
-        Ok::<_, anyhow::Error>(serde_json::from_slice(&r.bytes().await?)?)
+        let mut waits = RETRY.iter();
+        loop {
+            let r = build(&http, directory()).send().await?;
+            let code = r.status().as_u16();
+            if matches!(code, 403 | 429 | 500..=599) {
+                if let Some(wait) = waits.next() {
+                    eprintln!("kimlik hizmeti: {code}, yeniden deneniyor");
+                    tokio::time::sleep(*wait).await;
+                    continue;
+                }
+            }
+            return Ok::<_, anyhow::Error>(serde_json::from_slice(&r.error_for_status()?.bytes().await?)?);
+        }
     };
     request.await.map_err(|e| {
         eprintln!("kimlik hizmeti: {e:#}");
-        e.context("Kimlik hizmetine ulaşılamadı, internet bağlantınızı kontrol edin")
+        let answered = e.downcast_ref::<reqwest::Error>().is_some_and(|e| e.is_status());
+        anyhow::Error::msg(if answered {
+            "Kimlik hizmeti şu an yanıt vermiyor, biraz sonra yeniden deneyin"
+        } else {
+            "Kimlik hizmetine ulaşılamadı, internet bağlantınızı kontrol edin"
+        })
     })
 }
 
 /// `token` hep aynı kimliği verir; onu yalnızca bu bilgisayar bilir.
 pub async fn register(token: &[u8; 32]) -> Result<Identity> {
     let body = format!(r#"{{"token":"{}"}}"#, crate::relay::hex(token));
-    ask(|h, url| h.post(url).header("Content-Type", "application/json").body(body)).await
+    ask(|h, url| h.post(url).header("Content-Type", "application/json").body(body.clone())).await
 }
 
 async fn lookup(id: u32) -> Result<PublicKey> {

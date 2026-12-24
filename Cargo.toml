@@ -1,6 +1,6 @@
 [package]
 name = "rivadesk"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "AnyDesk benzeri, uçtan uca şifreli uzak masaüstü"
 
