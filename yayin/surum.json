@@ -1,0 +1,40 @@
+{
+ "dosyalar": {
+  "windows": {
+   "yol": "indir/RivaDesk-Windows.zip",
+   "boyut": 12204640,
+   "sha256": "b7e50a09bf8b7cf8f328712853927c1a8221722abf16d6da12834f3d6b9929d3"
+  },
+  "macos": {
+   "yol": "indir/RivaDesk-macOS.zip",
+   "boyut": 22481185,
+   "sha256": "fee3a3716914f5b2a1c1130a5b8514d91d131ca3e4c7a0740efbbb8d525fce24"
+  },
+  "android": {
+   "yol": "indir/RivaDesk.apk",
+   "boyut": 30684569,
+   "sha256": "94896a406df3cd459347932e8275d457a08e4e856e3462fcf070e8cb9fce3ce4"
+  },
+  "linux": {
+   "yol": "indir/RivaDesk-Linux.AppImage",
+   "boyut": 16345592,
+   "sha256": "c128533d98f61eb5635a034666caeb2d505fecada0e1ad8c00067885ed53f265"
+  }
+ },
+ "surumler": [
+  {
+   "surum": "0.7.0",
+   "tarih": "2026-12-24",
+   "notlar": [
+    "Oturumda çözünürlük seçimi: 480p, 720p, 1080p, 1440p ya da özgün",
+    "Yeni sürüm çıkınca bildirim gelir, program kendini içeriden günceller",
+    "Dosya yöneticisi: karşı bilgisayardan dosya ve klasör alın, istediğiniz klasöre gönderin",
+    "Karşı bilgisayarın sesi (Windows ve Linux)",
+    "Yazılı sohbet, oturumu videoya kaydetme, yalnızca izleme",
+    "Uzaktan kilitleme, yeniden başlatma, kapatma ve ağdan uyandırma",
+    "Pencere kapanınca saatin yanında çalışmaya devam eder",
+    "Linux için bütün dağıtımlarda çalışan tek dosya"
+   ]
+  }
+ ]
+}
