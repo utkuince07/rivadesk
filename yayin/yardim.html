@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Riva Desk yardım</title>
-<meta name="claude:search" content="Riva Desk uzak masaüstü programının Türkçe yardım sayfası. Mavi başlık alanı, beyaz zemin, solda bölüm menüsü. Windows, macOS, Linux ve Android kurulumu, ilk bağlantı, kimlikle bağlanma, kısayollar, sorun giderme ve programın hangi adreslere bağlandığı.">
+<meta name="claude:search" content="Riva Desk uzak masaüstü programının Türkçe yardım sayfası. Mavi başlık alanı, beyaz ya da koyu zemin, solda bölüm menüsü. Windows, macOS, Linux ve Android kurulumu, ilk bağlantı, kimlikle bağlanma, kısayollar, sorun giderme ve programın hangi adreslere bağlandığı.">
 <meta name="description" content="Riva Desk kurulumu, ilk bağlantı, internet üzerinden bağlanma ve sorun giderme.">
 <meta name="theme-color" content="#ffffff">
+<script>{let t='light';try{t=localStorage.getItem('riva.tema')||t}catch{}if(t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.dataset.theme='dark'}</script>
 <link rel="icon" href="varlik/simge.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="varlik/simge-256.png">
 <link rel="preload" href="varlik/display-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -17,10 +18,11 @@
 <a class="skip" href="#icerik">İçeriğe geç</a>
 <header><div class="in">
   <a class="logo" href="index.html"><img src="varlik/simge.svg" width="36" height="36" alt="">Riva Desk</a>
-  <nav id="menu" aria-label="Ana menü"><a href="index.html#kullanim">Kullanım</a><a href="index.html#ozellikler">Özellikler</a><a href="index.html#guvenlik">Güvenlik</a><a href="yardim.html">Yardım</a></nav>
+  <nav id="menu" aria-label="Ana menü"><i class="hov"></i><i class="ind"></i><a href="index.html#kullanim" style="--k:0;--an:nlift"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ekran"/></svg>Kullanım</a><a href="index.html#ozellikler" style="--k:1;--an:nspin"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#yildiz"/></svg>Özellikler</a><a href="index.html#guvenlik" style="--k:2;--an:npulse"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#kalkan"/></svg>Güvenlik</a><a href="yardim.html" style="--k:3;--an:ntilt"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#soru"/></svg>Yardım</a></nav>
+  <button class="tema" type="button" aria-label="Koyu temaya geç"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ay"/></svg><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#gunes"/></svg></button>
   <a class="btn" href="index.html#indir">İndir</a>
-  <button class="mn" type="button" aria-label="Menü" aria-expanded="false" aria-controls="menu"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#menu"/></svg></button>
-</div></header>
+  <button class="mn" type="button" aria-label="Menü" aria-expanded="false" aria-controls="menu"><span class="bmi"><i></i><i></i><i></i></span></button>
+</div><i class="shine"></i><i class="prog"></i></header>
 <main id="icerik">
 <div class="ust"><div class="in"><h1>Yardım</h1><p>Kurulumdan internet üzerinden bağlanmaya kadar gereken adımlar.</p></div></div>
 <div class="in doc">
@@ -74,10 +76,12 @@
   </div>
 </div></main>
 <footer><div class="in">
-  <div><a class="logo" href="index.html"><img src="varlik/simge.svg" width="36" height="36" alt="">Riva Desk</a><p>Bu site çerez kullanmaz ve ziyaretçileri izlemez.</p></div>
+  <div><a class="logo" href="index.html"><img src="varlik/simge.svg" width="36" height="36" alt="">Riva Desk</a><p>Bu site çerez kullanmaz ve ziyaretçileri izlemez.</p>
+    <div class="seg" role="radiogroup" aria-label="Tema"><span class="lqd"><i></i><b></b></span><button type="button" role="radio" aria-checked="false" data-t="light"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#gunes"/></svg>Açık</button><button type="button" role="radio" aria-checked="false" data-t="dark"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ay"/></svg>Koyu</button><button type="button" role="radio" aria-checked="false" data-t="system"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#ekran"/></svg>Sistem</button></div></div>
   <div><h3>İndir</h3><ul><li><a href="indir/RivaDesk-Windows.zip" download>Windows</a></li><li><a href="indir/RivaDesk.apk" download>Android</a></li><li><a href="indir/RivaDesk-macOS.zip" download>macOS</a></li><li><a href="index.html#indir">Linux</a></li></ul></div>
   <div><h3>Yardım</h3><ul><li><a href="yardim.html#kurulum">Kurulum</a></li><li><a href="yardim.html#baglanti">İlk bağlantı</a></li><li><a href="yardim.html#sorun">Sorun giderme</a></li></ul></div>
   <div><h3>Proje</h3><ul><li><a href="https://github.com/utkuince07/rivadesk">Kaynak kodu</a></li><li><a href="https://github.com/utkuince07/rivadesk/tree/main/assets">Açık kaynak lisansları</a></li></ul></div>
 </div></footer>
+<button class="top" type="button" aria-label="Başa dön" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="varlik/ikon.svg#yukari"/></svg></button>
 </body>
 </html>
