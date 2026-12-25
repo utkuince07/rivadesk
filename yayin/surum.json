@@ -2,26 +2,34 @@
  "dosyalar": {
   "windows": {
    "yol": "indir/RivaDesk-Windows.zip",
-   "boyut": 12326509,
-   "sha256": "9e05c524f46a3c319be03b23d15580ffe6bd4c99e78f252239a25e16b01f12f7"
+   "boyut": 12282262,
+   "sha256": "5286ce7d12f6dd70c110ed2bd0f220fd0bcfb412c58e9b1c94eb3440dd7b157c"
   },
   "macos": {
    "yol": "indir/RivaDesk-macOS.zip",
-   "boyut": 22502394,
-   "sha256": "d84937dedaba16edcb494084bc2b6e1e27a3a56e1103d7daf50032df4d012e18"
+   "boyut": 22502047,
+   "sha256": "807357ed0ea04a86eb8e5b71906c3c3babe1a960cde1aa0368d41f945208d00c"
   },
   "android": {
    "yol": "indir/RivaDesk.apk",
-   "boyut": 30684569,
-   "sha256": "ed715586dd2bc778d6ee859924a795252e021d3ef5dfbc31beb89da817a2ab0c"
+   "boyut": 33093082,
+   "sha256": "88a2b0d8eaee4707de2808f6b7f0d522dcaeb7601bdb953e47d84bab3ec66bf6"
   },
   "linux": {
    "yol": "indir/RivaDesk-Linux.AppImage",
-   "boyut": 16337400,
-   "sha256": "e28e62f5b3d345aac841999302f90c04599c74871974b1b2eeab5550583ac06b"
+   "boyut": 16341496,
+   "sha256": "d93b47c3d9eb91465d9adb72c5680bd16d9e156bbeaef35a073189d4c6bdccbe"
   }
  },
  "surumler": [
+  {
+   "surum": "0.9.0",
+   "tarih": "2026-12-25",
+   "notlar": [
+    "Android telefona bağlanma: telefonun ekranını bilgisayardan ya da başka bir telefondan görüp kontrol edin. Telefonda \"Bu telefon\" sekmesinden başlatılır",
+    "Telefona bağlıyken Geri, Ana ekran ve Son uygulamalar düğmeleri; klavye, pano, ses, dosya ve sohbet de çalışır"
+   ]
+  },
   {
    "surum": "0.8.0",
    "tarih": "2026-12-25",
