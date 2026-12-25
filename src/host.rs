@@ -1,5 +1,5 @@
 //! Kontrol edilen taraf: bağlantı kabulü, onay, ekran gönderimi, girdi uygulama.
-use crate::frames::{FrameEncoder, Geometry, ScreenSource, Shot};
+use crate::frames::{FrameEncoder, Geometry, ScreenSource, Shot, Work};
 use crate::crypto::{handshake_host, HostHandshake, SecureReader, SecureWriter};
 use crate::files::{self, Incoming, Piece};
 use crate::pace::Pacer;
@@ -665,6 +665,7 @@ impl Host {
                 };
                 match msg {
                     ToHost::Ping(t) if hello_level(t).is_some() => {
+                        shared.with(|s| s.scaling = hello_level(t) >= Some(5));
                         let _ = ctl_tx.send(ToViewer::Features(Features { version: LEVEL, mac: os::mac() }));
                         self.update(|s| s.talk = Some(ctl_tx.clone()));
                     }
@@ -930,8 +931,44 @@ impl Host {
 
 /// Yakalanan ekranı kodlayıp gönderir; yakalama bu sırada bir sonraki kareyi hazırlar.
 fn encode_loop(shared: &StreamShared, video: bool, out: mpsc::Sender<ToViewer>) {
-    let mut enc = FrameEncoder::new(Quality::Balanced, video);
-    let (mut sent, mut monitor, mut errors) = (0u64, 0, 0);
+    let enc = FrameEncoder::new(Quality::Balanced, video);
+    let mut filmer = enc.filmer();
+    // Sıra tutulmaz: hazır kare, önceki kodlanınca elden ele geçer; gecikme birikmez.
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Work>(0);
+    std::thread::scope(|t| {
+        let to = out.clone();
+        t.spawn(move || {
+            let mut sent = 0u64;
+            for work in rx {
+                let msgs = filmer.finish(work);
+                if msgs.is_empty() {
+                    continue;
+                }
+                sent += 1;
+                let bytes = msgs.iter().map(size).sum();
+                shared.with(|s| {
+                    s.moved = true;
+                    s.pace.as_mut().expect("hazırlıkta kuruldu").sent(sent, bytes, Instant::now());
+                });
+                for m in msgs.into_iter().chain([ToViewer::FrameEnd(sent)]) {
+                    if to.blocking_send(m).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+        prepare_loop(shared, enc, tx, out);
+    });
+}
+
+/// Sıradaki kareyi bekler, değişenleri bulur ve kodlanmaya hazırlar.
+fn prepare_loop(
+    shared: &StreamShared,
+    mut enc: FrameEncoder,
+    work: std::sync::mpsc::SyncSender<Work>,
+    out: mpsc::Sender<ToViewer>,
+) {
+    let (mut monitor, mut errors) = (0, 0);
     loop {
         let (shot, kbps) = {
             let mut s = shared.inner.lock().unwrap();
@@ -965,28 +1002,17 @@ fn encode_loop(shared: &StreamShared, video: bool, out: mpsc::Sender<ToViewer>) 
             if let Some(n) = s.limit.take() {
                 enc.set_limit(n);
             }
+            enc.scaling = s.scaling;
             s.want = true;
             s.spare = std::mem::take(&mut enc.spare);
             shared.cond.notify_all();
             (s.shot.take().unwrap().1, s.pace.as_ref().unwrap().kbps())
         };
-        let msgs = shot.and_then(|shot| enc.encode(shot, kbps));
-        match msgs {
-            Ok(msgs) => {
+        match shot.and_then(|shot| enc.prepare(shot, kbps)) {
+            Ok(w) => {
                 errors = 0;
-                if msgs.is_empty() {
-                    continue;
-                }
-                sent += 1;
-                let bytes = msgs.iter().map(size).sum();
-                shared.with(|s| {
-                    s.moved = true;
-                    s.pace.as_mut().unwrap().sent(sent, bytes, Instant::now());
-                });
-                for m in msgs.into_iter().chain([ToViewer::FrameEnd(sent)]) {
-                    if out.blocking_send(m).is_err() {
-                        return;
-                    }
+                if !w.is_empty() && work.send(w).is_err() {
+                    return;
                 }
             }
             // Geçici hatalarda yakalama kendini yavaşlatır; kalıcıysa bırak.
@@ -1027,6 +1053,8 @@ struct StreamInner {
     quality: Option<Quality>,
     /// Yeni istenen çözünürlük sınırı.
     limit: Option<u32>,
+    /// İzleyen, küçük kodlanmış videoyu büyütebiliyor.
+    scaling: bool,
     geometry: Geometry,
 }
 

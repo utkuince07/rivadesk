@@ -51,6 +51,8 @@ enum Cmd {
 }
 
 fn main() -> Result<()> {
+    #[cfg(windows)]
+    rivadesk::dxgi::full_speed();
     // Bunların karşısında kullanıcı yoktur: pencere açmamalı, hatayı günlüğe yazmalıdır.
     #[cfg(windows)]
     match std::env::args().nth(1).as_deref() {

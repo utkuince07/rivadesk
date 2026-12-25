@@ -7,7 +7,7 @@ description = "AnyDesk benzeri, uçtan uca şifreli uzak masaüstü"
 [dependencies]
 anyhow = "1"
 chacha20poly1305 = "0.10"
-fast_image_resize = "6"
+fast_image_resize = { version = "6", features = ["rayon"] }
 hkdf = "0.12"
 hostname = "0.4"
 iroh = { version = "1.7", default-features = false, features = ["portmapper", "tls-ring"] }

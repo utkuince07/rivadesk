@@ -2,15 +2,43 @@
 //! Desteklenmeyen durumlarda (dönük ekran, uzak oturum, güvenli masaüstü) `capture` GDI'ye döner.
 use crate::capture::{Geometry, Shot};
 use anyhow::{bail, ensure, Context, Result};
+use std::time::{Duration, Instant};
 use windows::core::Interface;
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
+use windows::Win32::System::Threading::*;
 
 /// Ekran değişmezse bir yakalamanın en uzun bekleyeceği süre.
 const WAIT_MS: u32 = 16;
+
+/// Windows, penceresi arkada ya da simge durumunda olan programı yavaşlatır ve zamanlayıcısını
+/// kabalaştırır; paylaşan bilgisayarda pencere hep öyledir ve kare hızı düşer.
+pub fn full_speed() {
+    let set = |mask| {
+        let state = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: mask,
+            StateMask: 0,
+        };
+        // GÜVENLİK: yapı çağrı boyunca yaşar ve boyutu doğru bildirilir.
+        unsafe {
+            SetProcessInformation(
+                GetCurrentProcess(),
+                ProcessPowerThrottling,
+                (&raw const state).cast(),
+                size_of_val(&state) as u32,
+            )
+        }
+    };
+    let speed = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+    // Windows 10 zamanlayıcı seçeneğini tanımaz; öteki orada da işe yarar.
+    if set(speed | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION).is_err() {
+        let _ = set(speed);
+    }
+}
 
 pub struct Fast {
     context: ID3D11DeviceContext,
@@ -86,18 +114,25 @@ impl Fast {
         // GÜVENLİK: alınan kare her yoldan bırakılır, eşlenen bellek bırakılmadan önce kopyalanır.
         unsafe {
             let (mut info, mut res) = (DXGI_OUTDUPL_FRAME_INFO::default(), None);
-            let wait = if self.first { 200 } else { WAIT_MS };
-            match self.dup.AcquireNextFrame(wait, &mut info, &mut res) {
-                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
-                    ensure!(!self.first, "ilk kare gelmedi");
+            let end = Instant::now() + Duration::from_millis(if self.first { 200 } else { WAIT_MS });
+            loop {
+                let wait = end.saturating_duration_since(Instant::now()).as_millis() as u32;
+                match self.dup.AcquireNextFrame(wait, &mut info, &mut res) {
+                    Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
+                        ensure!(!self.first, "ilk kare gelmedi");
+                        return Ok(None);
+                    }
+                    r => r?,
+                }
+                if info.LastPresentTime != 0 || self.first {
+                    break;
+                }
+                // Yalnızca fare imleci oynadı: asıl kare hemen ardından gelebilir, beklemeyi sürdür.
+                res = None;
+                self.dup.ReleaseFrame()?;
+                if wait == 0 {
                     return Ok(None);
                 }
-                r => r?,
-            }
-            // Yalnızca fare imleci oynadı.
-            if info.LastPresentTime == 0 && !self.first {
-                self.dup.ReleaseFrame()?;
-                return Ok(None);
             }
             let copied = self.copy(res, &mut buf);
             let _ = self.dup.ReleaseFrame();
