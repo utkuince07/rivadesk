@@ -849,8 +849,8 @@ impl Host {
                 shared.with(|s| s.stop = true);
             });
             let mut idle_since = Instant::now();
+            let mut due = Instant::now();
             loop {
-                let started = Instant::now();
                 let (monitor, buf) = {
                     let mut s = shared.inner.lock().unwrap();
                     while !s.stop && !s.want {
@@ -884,7 +884,10 @@ impl Host {
                     false if idle_since.elapsed() > Duration::from_secs(1) => 2 * FRAME_TIME,
                     false => FRAME_TIME,
                 };
-                std::thread::sleep(pace.saturating_sub(started.elapsed()));
+                // Sıradaki an öncekinden sayılır: uykunun her seferki taşması birikip kare kaçırtmasın.
+                let now = Instant::now();
+                due = (due + pace).max(now);
+                std::thread::sleep(due - now);
             }
         });
     }
