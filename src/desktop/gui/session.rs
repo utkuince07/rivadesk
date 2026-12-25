@@ -2,11 +2,13 @@
 use super::chat::Chat;
 use super::explorer::{bytes, pick, Explorer};
 use super::theme::*;
+use crate::frames::{regions, TILE};
 use crate::platform::KeepAwake;
 use crate::proto::{self, Button, InputMsg, Key, Mods, Power, Quality, ToHost};
 use crate::record::Recorder;
 use crate::viewer::{Session, Status, Update};
 use eframe::egui::{self, Color32, RichText, Vec2};
+use rayon::prelude::*;
 use std::time::{Duration, Instant};
 
 pub struct View {
@@ -352,6 +354,8 @@ impl View {
     }
 
     fn apply(&mut self, ctx: &egui::Context, updates: Vec<Update>) {
+        // Birden çok kare birikmişse her karo ekran kartına bir kez, son hâliyle yüklenir.
+        let mut dirty: Vec<bool> = vec![];
         for u in updates {
             match u {
                 Update::Resize { w, h } => {
@@ -364,6 +368,7 @@ impl View {
                     let img = egui::ColorImage::filled([w, h], Color32::BLACK);
                     self.tex = Some(ctx.load_texture("uzak", img, egui::TextureOptions::LINEAR));
                     self.size = (w, h);
+                    dirty.clear();
                     self.pixels = [0, 0, 0, 255].repeat(w * h);
                 }
                 Update::Patch { x, y, w, h, rgba } => {
@@ -372,9 +377,10 @@ impl View {
                         let at = ((y + row) * self.size.0 + x) * 4;
                         self.pixels[at..at + w * 4].copy_from_slice(src);
                     }
-                    if let Some(t) = &mut self.tex {
-                        let img = egui::ColorImage::from_rgba_premultiplied([w, h], &rgba);
-                        t.set_partial([x, y], img, egui::TextureOptions::LINEAR);
+                    let cols = self.size.0.div_ceil(TILE);
+                    dirty.resize(cols * self.size.1.div_ceil(TILE), false);
+                    for row in y / TILE..(y + h).div_ceil(TILE) {
+                        dirty[row * cols + x / TILE..row * cols + (x + w).div_ceil(TILE)].fill(true);
                     }
                 }
                 Update::FrameEnd(n) => {
@@ -382,6 +388,27 @@ impl View {
                     self.session.send(ToHost::Ack(n));
                 }
             }
+        }
+        let Some(t) = &mut self.tex else { return };
+        if dirty.is_empty() {
+            return;
+        }
+        let cols = self.size.0.div_ceil(TILE);
+        let parts: Vec<_> = regions(&dirty, cols, self.size.1.div_ceil(TILE))
+            .into_par_iter()
+            .map(|r| {
+                let (x, y) = (r.x * TILE, r.y * TILE);
+                let (w, h) = ((r.w * TILE).min(self.size.0 - x), (r.h * TILE).min(self.size.1 - y));
+                let mut px = Vec::with_capacity(w * h);
+                for row in y..y + h {
+                    let line = &self.pixels[(row * self.size.0 + x) * 4..][..w * 4];
+                    px.extend(line.chunks_exact(4).map(|p| Color32::from_rgb(p[0], p[1], p[2])));
+                }
+                ([x, y], egui::ColorImage::new([w, h], px))
+            })
+            .collect();
+        for (at, img) in parts {
+            t.set_partial(at, img, egui::TextureOptions::LINEAR);
         }
     }
 

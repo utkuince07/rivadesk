@@ -17,7 +17,12 @@ struct Sent {
 }
 
 pub struct Pacer {
-    flight: VecDeque<Sent>,
+    /// Henüz karşıya varmayan kareler: hattı ölçer.
+    wire: VecDeque<Sent>,
+    /// Henüz çizilmeyen kareler: yavaş izleyende birikmeyi önler.
+    undrawn: VecDeque<(u64, Instant)>,
+    /// İzleyen varışı ayrıca bildiriyor; bildirmeyende çizim onayı ikisinin yerine geçer.
+    split: bool,
     kbps: u32,
     /// Boş hattın gecikmesi: bu ve önceki dilimin en küçüğü.
     base: [Option<Duration>; 2],
@@ -34,7 +39,9 @@ pub struct Pacer {
 impl Pacer {
     pub fn new(now: Instant) -> Self {
         Self {
-            flight: VecDeque::new(),
+            wire: VecDeque::new(),
+            undrawn: VecDeque::new(),
+            split: false,
             kbps: START_KBPS,
             base: [None; 2],
             base_since: now,
@@ -57,28 +64,45 @@ impl Pacer {
     /// Yeni kare gönderilebilir mi; değilse en erken ne zaman yeniden bakılmalı.
     pub fn blocked(&self, now: Instant) -> Option<Duration> {
         // İlk onaya kadar hat hakkında hiçbir şey bilinmiyor.
-        if self.base == [None; 2] && !self.flight.is_empty() {
+        if self.base == [None; 2] && !self.undrawn.is_empty() {
             return Some(Duration::from_millis(100));
         }
         // Yavaş hatta bile iki kare yolda olabilir: biri çizilirken öteki gelir.
-        if self.flight.len() < 2 {
+        if self.undrawn.len() < 2 {
             return None;
         }
         let limit = self.base() + QUEUE;
-        let age = now.saturating_duration_since(self.flight[0].at);
+        let age = now.saturating_duration_since(self.undrawn[0].1);
         // Yaşlanan kare ancak onayla düşer; genç kuyruk her an gönderime açıktır.
-        (age > limit || self.flight.len() >= MAX_FRAMES).then_some(Duration::from_millis(100))
+        (age > limit || self.undrawn.len() >= MAX_FRAMES).then_some(Duration::from_millis(100))
     }
 
     pub fn sent(&mut self, n: u64, bytes: usize, now: Instant) {
         self.sent += bytes;
-        self.flight.push_back(Sent { n, at: now, bytes });
+        self.wire.push_back(Sent { n, at: now, bytes });
+        self.undrawn.push_back((n, now));
     }
 
+    /// `n` ve öncesi çizildi.
     pub fn ack(&mut self, n: u64, now: Instant) {
+        while self.undrawn.front().is_some_and(|f| f.0 <= n) {
+            self.undrawn.pop_front();
+        }
+        if !self.split {
+            self.arrived(n, now);
+        }
+    }
+
+    /// `n` ve öncesi karşıya vardı.
+    pub fn got(&mut self, n: u64, now: Instant) {
+        self.split = true;
+        self.arrived(n, now);
+    }
+
+    fn arrived(&mut self, n: u64, now: Instant) {
         let mut delay = None;
-        while self.flight.front().is_some_and(|f| f.n <= n) {
-            let f = self.flight.pop_front().unwrap();
+        while self.wire.front().is_some_and(|f| f.n <= n) {
+            let f = self.wire.pop_front().unwrap();
             self.acked += f.bytes;
             delay = Some(now.saturating_duration_since(f.at));
         }
@@ -157,6 +181,40 @@ mod tests {
             }
         }
         (frames / 15, p.kbps(), Duration::from_micros(worst))
+    }
+
+    /// Hat hızlı, izleyen her kareye 25 ms harcıyor: kareler azalır ama görüntü bozulmaz, gecikme büyümez.
+    #[test]
+    fn slow_viewer_is_not_a_slow_link() {
+        let start = Instant::now();
+        let at = |us: u64| start + Duration::from_micros(us);
+        let mut p = Pacer::new(start);
+        let (mut free, mut n, mut frames, mut worst) = (0u64, 0, 0, 0);
+        let mut acks: VecDeque<(u64, u64, u64)> = VecDeque::new();
+        let mut gots: VecDeque<(u64, u64)> = VecDeque::new();
+        for us in (0..60_000_000u64).step_by(16_667) {
+            while gots.front().is_some_and(|g| g.0 <= us) {
+                let (t, n) = gots.pop_front().unwrap();
+                p.got(n, at(t));
+            }
+            while acks.front().is_some_and(|a| a.0 <= us) {
+                let (t, n, from) = acks.pop_front().unwrap();
+                p.ack(n, at(t));
+                worst = worst.max(t - from);
+            }
+            if p.blocked(at(us)).is_some() {
+                continue;
+            }
+            n += 1;
+            p.sent(n, p.kbps() as usize * 125 / 60, at(us));
+            gots.push_back((us + 5_000, n));
+            free = free.max(us + 5_000) + 25_000;
+            acks.push_back((free, n, us));
+            frames += 1;
+            assert!(us < 10_000_000 || p.kbps() > MAX_KBPS / 2, "{us}: {} kbps", p.kbps());
+        }
+        assert!(frames / 60 >= 36, "{} kare/sn", frames / 60);
+        assert!(worst < 200_000, "{worst} µs gecikme");
     }
 
     #[test]

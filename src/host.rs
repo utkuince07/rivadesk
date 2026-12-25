@@ -725,6 +725,10 @@ impl Host {
                         let now = Instant::now();
                         s.pace.get_or_insert_with(|| Pacer::new(now)).ack(n, now)
                     }),
+                    ToHost::Got(n) => shared.with(|s| {
+                        let now = Instant::now();
+                        s.pace.get_or_insert_with(|| Pacer::new(now)).got(n, now)
+                    }),
                     ToHost::Quality(q) => shared.with(|s| s.quality = Some(q)),
                     ToHost::Monitor(m) => shared.with(|s| s.monitor = m as usize),
                     // Tuşu bırakma her zaman geçerli: izin kapanınca basılı kalmasın.

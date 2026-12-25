@@ -53,16 +53,16 @@ pub fn resize(px: &[u8], from: (usize, usize), to: (usize, usize)) -> Result<Vec
     Ok(to.into_vec())
 }
 
-const TILE: usize = 64;
+pub const TILE: usize = 64;
 /// Tek JPEG'in en çok kaç karo genişliğinde/yüksekliğinde olacağı.
 const MAX_TILES: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Region {
-    x: usize,
-    y: usize,
-    w: usize,
-    h: usize,
+pub struct Region {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
 }
 
 /// Hazırlanmış kare: hemen gönderilebilecekler ve `Filmer`in kodlayacağı.
@@ -430,7 +430,7 @@ fn diff(a: &[u8], b: &[u8], w: usize, h: usize) -> Vec<bool> {
 }
 
 /// İşaretli karoları, örtüşmeyen dikdörtgenlere toplar.
-fn regions(mask: &[bool], cols: usize, rows: usize) -> Vec<Region> {
+pub fn regions(mask: &[bool], cols: usize, rows: usize) -> Vec<Region> {
     let mut left = mask.to_vec();
     let mut out = vec![];
     for y in 0..rows {

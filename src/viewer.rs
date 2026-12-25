@@ -286,6 +286,8 @@ impl Net {
         };
 
         let epoch = Instant::now();
+        let (draw_tx, mut draw_rx) = mpsc::channel::<Draw>(64);
+        let (got_tx, mut got_rx) = mpsc::unbounded_channel::<u64>();
         let writer = async {
             let mut ping = tokio::time::interval(Duration::from_secs(2));
             loop {
@@ -296,6 +298,7 @@ impl Net {
                         None => return Ok(()),
                     },
                     _ = ping.tick() => ToHost::Ping(epoch.elapsed().as_micros() as u64),
+                    Some(n) = got_rx.recv() => ToHost::Got(n),
                     Some(t) = clip_rx.recv() => ToHost::Clipboard(t),
                     Some(m) = chunk_rx.recv() => m,
                 };
@@ -308,10 +311,58 @@ impl Net {
                     .context("Karşı taraf yanıt vermiyor")??;
             }
         };
+        // Çözme okumayı bekletmez: yavaş cihaz, hattı yavaş göstermez.
+        let drawer = async {
+            let mut decoder: Option<Decoder> = None;
+            while let Some(d) = draw_rx.recv().await {
+                let (n, batch, frames) = match d {
+                    Draw::Resize { w, h } => {
+                        self.with(|s| s.updates.push(Update::Resize { w, h }));
+                        continue;
+                    }
+                    Draw::Frame { n, batch, frames } => (n, batch, frames),
+                };
+                let bytes = batch.iter().map(|b| b.4.len()).sum::<usize>()
+                    + frames.iter().map(|f| f.0.len()).sum::<usize>();
+                let mut dec = decoder.take();
+                let decoded = tokio::task::spawn_blocking(move || {
+                    let mut out = vec![];
+                    for (data, (w, h), rects) in frames {
+                        let d = match &mut dec {
+                            Some(d) => d,
+                            None => dec.insert(Decoder::new()?),
+                        };
+                        let px = d.frame(&data, w as usize, h as usize, &rects)?;
+                        out.extend(
+                            rects
+                                .into_iter()
+                                .zip(px)
+                                .map(|((x, y, w, h), rgba)| Update::Patch { x, y, w, h, rgba }),
+                        );
+                    }
+                    let rest: Result<Vec<_>> = batch
+                        .into_par_iter()
+                        .map(|(x, y, w, h, jpeg)| {
+                            Ok(Update::Patch { x, y, w, h, rgba: decode(&jpeg, w, h)? })
+                        })
+                        .collect();
+                    out.extend(rest?);
+                    Ok::<_, anyhow::Error>((out, dec))
+                });
+                let (decoded, dec) = decoded.await??;
+                decoder = dec;
+                self.with(|s| {
+                    s.bytes += bytes as u64;
+                    s.updates.extend(decoded);
+                    s.updates.push(Update::FrameEnd(n));
+                });
+            }
+            // Okuyucu bitti; sonucu o bildirir.
+            std::future::pending().await
+        };
         let reader = async {
             let mut size = (0u32, 0u32);
             let (mut pending, mut videos) = (vec![], vec![]);
-            let mut decoder: Option<Decoder> = None;
             let mut incoming: Option<Incoming> = None;
             loop {
                 let msg = tokio::time::timeout(DEAD_AFTER, r.recv())
@@ -322,7 +373,7 @@ impl Net {
                         ensure!((1..=MAX_DIM).contains(&w) && (1..=MAX_DIM).contains(&h), "geçersiz ekran boyutu");
                         size = (w, h);
                         let (w, h) = (w as usize, h as usize);
-                        self.with(|s| s.updates.push(Update::Resize { w, h }));
+                        let _ = draw_tx.send(Draw::Resize { w, h }).await;
                     }
                     ToViewer::Rect { x, y, w, h, jpeg } => {
                         ensure!(
@@ -343,42 +394,12 @@ impl Net {
                         videos.push((data, size, rects.collect::<Vec<_>>()));
                     }
                     ToViewer::FrameEnd(n) => {
-                        let batch = std::mem::take(&mut pending);
-                        let frames = std::mem::take(&mut videos);
-                        let bytes = batch.iter().map(|b| b.4.len()).sum::<usize>()
-                            + frames.iter().map(|f| f.0.len()).sum::<usize>();
-                        let mut dec = decoder.take();
-                        let decoded = tokio::task::spawn_blocking(move || {
-                            let mut out = vec![];
-                            for (data, (w, h), rects) in frames {
-                                let d = match &mut dec {
-                                    Some(d) => d,
-                                    None => dec.insert(Decoder::new()?),
-                                };
-                                let px = d.frame(&data, w as usize, h as usize, &rects)?;
-                                out.extend(
-                                    rects
-                                        .into_iter()
-                                        .zip(px)
-                                        .map(|((x, y, w, h), rgba)| Update::Patch { x, y, w, h, rgba }),
-                                );
-                            }
-                            let rest: Result<Vec<_>> = batch
-                                .into_par_iter()
-                                .map(|(x, y, w, h, jpeg)| {
-                                    Ok(Update::Patch { x, y, w, h, rgba: decode(&jpeg, w, h)? })
-                                })
-                                .collect();
-                            out.extend(rest?);
-                            Ok::<_, anyhow::Error>((out, dec))
-                        });
-                        let (decoded, dec) = decoded.await??;
-                        decoder = dec;
-                        self.with(|s| {
-                            s.bytes += bytes as u64;
-                            s.updates.extend(decoded);
-                            s.updates.push(Update::FrameEnd(n));
-                        });
+                        // Çizimden önce: hattın hızı bununla ölçülür.
+                        if self.state.lock().unwrap().features.as_ref().is_some_and(|f| f.version >= 5) {
+                            let _ = got_tx.send(n);
+                        }
+                        let (batch, frames) = (std::mem::take(&mut pending), std::mem::take(&mut videos));
+                        let _ = draw_tx.send(Draw::Frame { n, batch, frames }).await;
                     }
                     ToViewer::Clipboard(t) if t.len() <= MAX_CLIPBOARD => {
                         let _ = clipboard.send(t);
@@ -450,6 +471,7 @@ impl Net {
         tokio::select! {
             r = writer => r,
             r = reader => r,
+            r = drawer => r,
             r = route_note => r,
             _ = self.uploads(files, chunk_tx) => Ok(()), // Session bırakıldı
         }
@@ -492,6 +514,17 @@ impl Net {
         .await
     }
 }
+
+type Patch<T> = (usize, usize, usize, usize, T);
+
+/// Hattan gelmiş, çözülmeyi bekleyen.
+enum Draw {
+    Resize { w: usize, h: usize },
+    Frame { n: u64, batch: Vec<Patch<Vec<u8>>>, frames: Vec<Film> },
+}
+
+/// Video karesi, ekranın o anki boyutu ve çizilecek bölgeler.
+type Film = (Vec<u8>, (u32, u32), Vec<crate::video::Rect>);
 
 /// Bağlantı kurulana dek gelen mesajları atar, kanal kapanınca döner.
 async fn closed(rx: &mut mpsc::UnboundedReceiver<ToHost>) {

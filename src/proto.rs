@@ -127,6 +127,9 @@ pub enum ToHost {
     /// Ardından `FileChunk` ve `FileEnd` gelir.
     Put { dir: String, name: String, size: u64 },
     PutCancel,
+    // ---- Sürüm 5 ----
+    /// Bu kare ve öncekiler vardı; `Ack` ise çizildiğini bildirir.
+    Got(u64),
 }
 
 impl ToHost {
@@ -215,7 +218,7 @@ pub enum ToViewer {
 /// Bu yüzden yeni özellikler oturum açıldıktan sonra, eskilerin zararsızca yanıtladığı
 /// özel bir `Ping` ile duyurulur; destekleyen bilgisayar `Features` ile karşılık verir.
 const HELLO: u64 = u64::MAX - 0xffff;
-/// 5: küçük kodlanmış videoyu ekran boyuna büyütebilir.
+/// 5: izleyen, küçük kodlanmış videoyu ekran boyuna büyütür ve karelerin varışını bildirir (`Got`).
 pub const LEVEL: u32 = 5;
 
 pub fn hello() -> ToHost {
