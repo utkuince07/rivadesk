@@ -90,7 +90,12 @@ mod imp {
         if reg(&["query", RUN, "/v", "UzakMasa"]) && set_autostart(true) {
             reg(&["delete", RUN, "/v", "UzakMasa", "/f"]);
         }
-        Some(reg(&["query", RUN, "/v", "Riva Desk"]))
+        let on = reg(&["query", RUN, "/v", "Riva Desk"]);
+        // Kurulumdan sonra eski dosya değil, kurulu program açılsın.
+        if on && crate::setup::installed() {
+            set_autostart(true);
+        }
+        Some(on)
     }
 
     pub fn set_autostart(on: bool) -> bool {

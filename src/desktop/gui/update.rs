@@ -160,11 +160,19 @@ impl App {
                 match &stage {
                     Stage::Installing(r) => {
                         ui.add(egui::ProgressBar::new(*r).show_percentage().fill(p.accent));
-                        muted(ui, "İndiriliyor. Bitince program kendiliğinden yeniden açılır.");
+                        muted(ui, if *r < 1.0 {
+                            "İndiriliyor. Bitince program kendiliğinden yeniden açılır."
+                        } else {
+                            "Kuruluyor…"
+                        });
                     }
                     Stage::Done => muted(ui, "Yeni sürüm açılıyor…"),
                     Stage::Failed(e) => {
                         ui.add(egui::Label::new(RichText::new(e).color(p.red)).wrap());
+                    }
+                    #[cfg(windows)]
+                    _ if crate::setup::installed() => {
+                        muted(ui, "Kurulu olduğu için Windows yönetici onayı isteyecek. Açık olan bağlantı kapanır.")
                     }
                     _ if connected => muted(ui, "Güncelleyince açık olan bağlantı kapanır."),
                     _ => muted(ui, "Ayarlarınız, kimliğiniz ve bilgisayar listeniz aynen kalır."),

@@ -28,9 +28,36 @@ enum Cmd {
     /// Bu bilgisayarı pencere açmadan paylaşır; parolayı bilen sorulmadan bağlanır
     /// (parola: RIVADESK_PASSWORD)
     Host,
+    /// Windows hizmeti (Windows başlatır)
+    #[cfg(windows)]
+    #[command(hide = true)]
+    Service,
+    /// Hizmetin ekran başındaki oturumda açtığı yardımcı
+    #[cfg(windows)]
+    #[command(hide = true)]
+    Helper,
+    /// Program Files'a kurar; yönetici yetkisi ister
+    #[cfg(windows)]
+    #[command(hide = true)]
+    Install,
+    /// Kurulumu kaldırır
+    #[cfg(windows)]
+    #[command(hide = true)]
+    Uninstall {
+        /// Kullanıcıya soran sürecin kimliği; yönetici yetkili ikinci adımda verilir
+        #[arg(long)]
+        by: Option<u32>,
+    },
 }
 
 fn main() -> Result<()> {
+    // Bunların karşısında kullanıcı yoktur: pencere açmamalı, hatayı günlüğe yazmalıdır.
+    #[cfg(windows)]
+    match std::env::args().nth(1).as_deref() {
+        Some("service") => return rivadesk::service::run_service(),
+        Some("helper") => return rivadesk::service::run_helper(),
+        _ => {}
+    }
     platform::attach_console();
     let result = run();
     if let Err(e) = &result {
@@ -44,6 +71,12 @@ fn run() -> Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
     let password = std::env::var("RIVADESK_PASSWORD").unwrap_or_default();
     match cli.cmd {
+        #[cfg(windows)]
+        Some(Cmd::Service | Cmd::Helper) => unreachable!("main içinde ele alındı"),
+        #[cfg(windows)]
+        Some(Cmd::Install) => rivadesk::setup::install(),
+        #[cfg(windows)]
+        Some(Cmd::Uninstall { by }) => rivadesk::setup::uninstall(by),
         None => gui::run(rt.handle().clone(), None, String::new()),
         Some(Cmd::Connect { address }) => gui::run(rt.handle().clone(), Some(address), password),
         Some(Cmd::Relay { listen, db }) => rt.block_on(async {

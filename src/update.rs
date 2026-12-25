@@ -185,6 +185,10 @@ mod install {
 
     /// Bu kurulum kendini güncelleyebilir mi; değilse nedeni.
     pub fn possible() -> Result<()> {
+        #[cfg(windows)]
+        if crate::setup::installed() {
+            return Ok(());
+        }
         let t = target()?;
         let probe = beside(&t, ".yeni");
         std::fs::File::create(&probe)
@@ -216,6 +220,10 @@ mod install {
     /// İndirir, doğrular, programın yerine koyar ve yeni sürümü açar. Başarılıysa çağıran kapanmalıdır.
     pub async fn install(u: &Update, progress: impl Fn(f32)) -> Result<()> {
         possible()?;
+        #[cfg(windows)]
+        if crate::setup::installed() {
+            return install_as_admin(u, progress).await;
+        }
         let target = target()?;
         let (got, new) = (beside(&target, ".indi"), beside(&target, ".yeni"));
         download(&u.package, &got, progress).await?;
@@ -246,10 +254,28 @@ mod install {
         launch(&target)
     }
 
+    /// Kurulu programın klasörüne yalnızca yönetici yazabilir: yeni sürüm kendi kurulumunu onay alarak yapar.
+    #[cfg(windows)]
+    async fn install_as_admin(u: &Update, progress: impl Fn(f32)) -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("rivadesk-guncelleme-{:x}", rand::random::<u64>()));
+        std::fs::create_dir(&dir)?;
+        let work = async {
+            let (got, new) = (dir.join("paket.zip"), dir.join("RivaDesk.exe"));
+            download(&u.package, &got, progress).await?;
+            unzip_exe(&got, &new)?;
+            ensure!(std::fs::read(&new)?.starts_with(b"MZ"), "indirilen dosya program değil");
+            tokio::task::spawn_blocking(move || crate::setup::ask_install(&new)).await?
+        };
+        let r = work.await;
+        let _ = std::fs::remove_dir_all(&dir);
+        r?;
+        launch(&crate::setup::exe()?)
+    }
+
     /// Yeni sürüm bunu görünce "güncellendi" der ve eskisinin kapanmasını bekler.
     pub const FROM: &str = "RIVADESK_ESKI_SURUM";
 
-    fn launch(target: &Path) -> Result<()> {
+    pub fn launch(target: &Path) -> Result<()> {
         let mut c = if cfg!(target_os = "macos") {
             let mut c = std::process::Command::new("open");
             c.arg("-n").arg("--env").arg(format!("{FROM}={CURRENT}")).arg(target);
@@ -264,7 +290,7 @@ mod install {
     }
 }
 #[cfg(not(target_os = "android"))]
-pub use install::{clean, install, possible, FROM};
+pub use install::{clean, install, launch, possible, FROM};
 
 #[cfg(test)]
 mod tests {

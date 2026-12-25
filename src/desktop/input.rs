@@ -18,7 +18,9 @@ pub fn open() -> Result<Box<dyn InputSink>> {
     }
     #[cfg(target_os = "macos")]
     return Ok(Box::new(main_thread::MainInput::new()?));
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    return Ok(Box::new(crate::service::Input::new()?));
+    #[cfg(not(any(windows, target_os = "macos")))]
     Ok(Box::new(RealInput::new()?))
 }
 

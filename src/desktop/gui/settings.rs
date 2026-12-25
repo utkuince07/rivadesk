@@ -101,6 +101,12 @@ impl App {
         });
         ui.add_space(12.0);
 
+        #[cfg(windows)]
+        {
+            card(ui, |ui| self.install_settings(ui));
+            ui.add_space(12.0);
+        }
+
         card(ui, |ui| self.update_settings(ui));
         ui.add_space(12.0);
 

@@ -43,6 +43,8 @@ Dağıtım paketleri Linux'ta üretilir. Her betiğin başında gerekenler yazar
 | `src/desktop/host.rs` | Kontrol edilen taraf |
 | `src/desktop/capture.rs`, `input.rs` | Ekran yakalama, fark bulma, kodlama kararı; fare ve klavye |
 | `src/desktop/dxgi.rs`, `x11.rs` | Windows ve X11'de hızlı ekran yakalama |
+| `src/desktop/service.rs`, `bridge.rs` | Windows hizmeti ve SYSTEM yetkili yardımcı: UAC, yönetici pencereleri, kilit ekranı. Pencere programıyla adlı boru ve paylaşılan bellek üzerinden konuşur. Günlük: `Program Files\Riva Desk\hizmet.log` |
+| `src/desktop/setup.rs` | Windows'a kurma, onarma ve kaldırma (`install`, `uninstall` alt komutları) |
 | `src/desktop/pace.rs` | Bit hızını ve kare akışını hatta uydurma |
 | `src/update.rs` | Güncelleme denetimi, indirme, doğrulama ve yerine koyma |
 | `src/files.rs`, `src/sound.rs` | Dosya aktarımı ve klasör listesi; ses yakalama, kodlama, çalma |

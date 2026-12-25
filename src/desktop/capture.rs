@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use std::time::{Duration, Instant};
 
 /// Monitörün masaüstü koordinatlarındaki yeri (fare girdisi için).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Geometry {
     pub x: i32,
     pub y: i32,
@@ -46,6 +46,9 @@ pub fn open() -> Result<Box<dyn ScreenSource>> {
             }
         }
     }
+    #[cfg(windows)]
+    return Ok(Box::<crate::service::Screen>::default());
+    #[cfg(not(windows))]
     Ok(Box::<RealScreen>::default())
 }
 

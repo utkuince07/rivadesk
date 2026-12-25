@@ -2,6 +2,8 @@
 mod chat;
 mod explorer;
 mod home;
+#[cfg(windows)]
+mod install;
 mod session;
 mod settings;
 mod single;
@@ -60,6 +62,8 @@ struct App {
     chat: chat::Chat,
     chat_count: usize,
     updates: update::Updates,
+    #[cfg(windows)]
+    install: install::Install,
     tray: Option<tray::Tray>,
     tray_tx: std::sync::mpsc::Sender<tray::Event>,
     tray_rx: std::sync::mpsc::Receiver<tray::Event>,
@@ -76,6 +80,10 @@ pub fn run(rt: tokio::runtime::Handle, connect: Option<String>, password: String
     // Güncellemeden sonra açılan kopya, kapanmakta olan eskisine takılmamalı.
     let first = connect.is_none() && !gl && old_version.is_none();
     if first && single::hand_over() {
+        return Ok(());
+    }
+    #[cfg(windows)]
+    if first && crate::setup::hand_over() {
         return Ok(());
     }
     std::thread::spawn(crate::update::clean);
@@ -158,7 +166,13 @@ pub fn run(rt: tokio::runtime::Handle, connect: Option<String>, password: String
                 page: Page::Home,
                 view: None,
                 error: None,
-                toast: old_version.map(|_| (Instant::now(), format!("Riva Desk {} sürümüne güncellendi", crate::update::CURRENT))),
+                toast: old_version.map(|old| {
+                    let text = match old == crate::update::CURRENT {
+                        true => "Riva Desk bu bilgisayara kuruldu".into(),
+                        false => format!("Riva Desk {} sürümüne güncellendi", crate::update::CURRENT),
+                    };
+                    (Instant::now(), text)
+                }),
                 asked: false,
                 autostart: platform::autostart(),
                 local_ip: (Instant::now(), local_ip()),
@@ -166,6 +180,8 @@ pub fn run(rt: tokio::runtime::Handle, connect: Option<String>, password: String
                 logo: Some(cc.egui_ctx.load_texture("logo", logo, egui::TextureOptions::LINEAR)),
                 chat: Default::default(),
                 chat_count: 0,
+                #[cfg(windows)]
+                install: Default::default(),
                 tray: None,
                 tray_tx,
                 tray_rx,
@@ -232,6 +248,8 @@ impl eframe::App for App {
             }
         }
         self.announce_update();
+        #[cfg(windows)]
+        self.finish_install(ctx);
 
         let focused = ctx.input(|i| i.focused);
         let (request, lines, who) = {

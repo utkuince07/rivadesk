@@ -1,5 +1,14 @@
 [
  {
+  "surum": "0.8.0",
+  "tarih": "2026-12-25",
+  "notlar": [
+   "Windows: yönetici onayı pencereleri, yönetici olarak açılan programlar ve kilit ekranı uzaktan görülüp kullanılabilir. Bunun için o bilgisayarda Ayarlar'dan bir kez \"Kur\" deyin",
+   "Windows: kurulu sürüm Başlat menüsüne eklenir, uygulama listesinden kaldırılabilir. Tek dosya olarak kullanmak yine mümkün",
+   "Karşıda yönetici onayı ya da kilit ekranı açılınca oturum kapanmaz, nedeni bildirilir"
+  ]
+ },
+ {
   "surum": "0.7.1",
   "tarih": "2026-12-25",
   "notlar": [

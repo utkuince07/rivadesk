@@ -76,6 +76,10 @@ Kendi bilgisayarınıza sabit parola koyarsanız, başında kimse yokken de bağ
   açılış engellenir: Sistem Ayarları > Gizlilik ve Güvenlik > "Yine de Aç". Ekranı paylaşmak için
   aynı yerden Ekran Kaydı ve Erişilebilirlik iznini verin, sonra programı yeniden açın.
   Yeni sürüme geçince bu izinler yeniden istenir.
+- **Windows, isteğe bağlı kurulum:** Ayarlar > "Yönetici pencereleri ve kilit ekranı" > Kur. Program
+  Program Files'a yerleşir ve bir Windows hizmeti eklenir; böylece bağlanan kişi yönetici onayı
+  pencerelerini, yönetici olarak açılan programları ve kilit ekranını da görüp kullanır. Bir kez
+  yönetici onayı ister. Aynı yerden ya da Windows'un uygulama listesinden kaldırılır.
 - **Linux:** `chmod +x RivaDesk-Linux.AppImage && ./RivaDesk-Linux.AppImage`. İlk açılışta uygulama
   menüsüne eklenir. Eski deb/rpm paketini önce kaldırın.
 - **Android:** APK'yı açın, tarayıcıya ya da dosya yöneticisine "bilinmeyen uygulama yükleme"
@@ -130,6 +134,10 @@ Bağlantılar uçtan uca şifrelidir: SPAKE2 ile el sıkışma, ChaCha20-Poly130
   üstlenebilir ama parolayı bilmeden bağlantıyı okuyamaz.
 - Bilgisayar kartlarındaki son görüntüler ayar klasöründe, yalnızca bağlanan bilgisayarda
   saklanır; Ayarlar'dan kapatınca silinir.
+- Windows'a kurulunca eklenen hizmet ağa açılmaz; yalnızca kurulu programın aynı oturumdaki
+  kopyasına ekran ve girdi sağlar. O program sizin hesabınızla çalıştığı için, hesabınızda çalışan
+  zararlı bir yazılım onu ele geçirirse yönetici onayı pencerelerine de tıklayabilir. Bu bilgisayara
+  uzaktan yönetici işi yaptırmayacaksanız kurmayın.
 - Sabit parola, ayar dosyasında düz metin durur (Unix'te yalnızca sahibi okuyabilir).
 
 ## Sınırlar
@@ -139,7 +147,10 @@ Bağlantılar uçtan uca şifrelidir: SPAKE2 ile el sıkışma, ChaCha20-Poly130
 - Video işlemcide kodlanır. 60 kare 1080p için ölçüldü (4 çekirdek 2,1 GHz'de kare başına
   yaklaşık 12 ms); 4K ekranda ve eski işlemcilerde kare hızı daha düşük olur.
 - macOS'ta ekran eski ve yavaş yoldan yakalanır, 60 kareye ulaşması beklenmez.
-- Windows'ta yönetici pencereleri, UAC ve kilit ekranı kontrol edilemez.
+- Windows'ta yönetici onayı (UAC), yönetici pencereleri ve kilit ekranı yalnızca Riva Desk
+  kuruluysa kontrol edilir (bkz. [Kurulum](#kurulum)). Bilgisayar açıldıktan sonra ilk kez oturum
+  açma ekranı kapsam dışıdır, Ctrl+Alt+Del gönderilemez. Bu özellik Wine ile denendi; gerçek
+  Windows'ta UAC ve kilit ekranı denemesi sürüyor.
 - macOS sürümü Linux'ta çapraz derlendi, gerçek bir Mac'te henüz denenmedi.
 - Wayland'da paylaşım için masaüstü ortamının uzak masaüstü desteği (GNOME 46 ile denendi)
   gerekir; ilk bağlantıda sistem izin sorar. Desteği olmayan ortamlarda X11 oturumu açın.

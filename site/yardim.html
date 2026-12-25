@@ -18,7 +18,7 @@
 @UST@<main id="icerik">
 <div class="ust"><div class="in"><h1>Yardım</h1><p>Kurulumdan internet üzerinden bağlanmaya kadar gereken adımlar.</p></div></div>
 <div class="in doc">
-  <aside><nav aria-label="Bu sayfada"><a href="#kurulum">Kurulum</a><a href="#guncelleme">Güncelleme</a><a href="#baglanti">İlk bağlantı</a><a href="#internet">İnternet üzerinden</a><a href="#onaysiz">Kendi bilgisayarınız</a><a href="#oturum">Oturum araçları</a><a href="#kisayol">Kısayollar</a><a href="#sorun">Sorun giderme</a><a href="#veri">Veri ve gizlilik</a></nav></aside>
+  <aside><nav aria-label="Bu sayfada"><a href="#kurulum">Kurulum</a><a href="#guncelleme">Güncelleme</a><a href="#baglanti">İlk bağlantı</a><a href="#internet">İnternet üzerinden</a><a href="#onaysiz">Kendi bilgisayarınız</a><a href="#yonetici">Yönetici onayı</a><a href="#oturum">Oturum araçları</a><a href="#kisayol">Kısayollar</a><a href="#sorun">Sorun giderme</a><a href="#veri">Veri ve gizlilik</a></nav></aside>
   <div>
     <section id="kurulum"><h2>Kurulum</h2>
       <h3>Windows</h3>
@@ -55,6 +55,11 @@
     <section id="onaysiz"><h2>Kendi bilgisayarınıza onaysız bağlanma</h2>
       <p>Başında kimsenin olmadığı bir bilgisayar için Ayarlar'dan sabit parola belirleyin, onay istemeden kabul etmeyi ve sistemle birlikte başlatmayı açın. Uzun ve başka yerde kullanmadığınız bir parola seçin: bilen herkes bağlanabilir.</p>
     </section>
+    <section id="yonetici"><h2>Windows'ta yönetici onayı ve kilit ekranı</h2>
+      <p>Windows, yönetici onayı pencerelerini ve kilit ekranını sıradan programlara göstermez. Bunları uzaktan görüp kullanmak için bağlanılacak bilgisayarda bir kez kurulum yapın (0.8.0 ve üstü):</p>
+      <ol><li>Ayarlar'da “Yönetici pencereleri ve kilit ekranı” bölümünü bulup “Kur”a basın.</li><li>Windows'un sorduğu yönetici onayını verin. Program yeniden açılır, kimliğiniz ve ayarlarınız aynı kalır. Güvenlik duvarı yeniden sorarsa izin verin.</li><li>İsterseniz kilit ekranını kendiniz deneyin: bağlıyken üç nokta menüsünden kilitleyin, sonra parolayı yazıp açın.</li></ol>
+      <p>Kurulumdan sonra güncellemeler de yönetici onayı ister. Aynı bölümdeki “Kaldır” ile ya da Windows'un uygulama listesinden kaldırabilirsiniz. Bilgisayar açıldıktan sonra ilk oturum açma ekranı görülemez, çünkü Riva Desk oturumunuzla birlikte başlar.</p>
+    </section>
     <section id="oturum"><h2>Oturum araçları</h2>
       <p>Bunların çoğu için iki cihazda da 0.7.0 ve üstü gerekir.</p>
       <table class="tb"><tr><td>Çözünürlük</td><td>Üst çubuktaki kalite menüsünden 480p, 720p, 1080p, 1440p ya da Özgün seçin. Görüntü karşı ekranın kendi çözünürlüğünden büyük olamaz. Seçiminiz sonraki oturumda da geçerlidir.</td></tr><tr><td>Dosyalar</td><td>Karşı bilgisayarın klasörlerini açar. Dosya ya da klasör indirebilir, açık olan klasöre gönderebilirsiniz.</td></tr><tr><td>Ses</td><td>Hoparlör düğmesi karşı bilgisayarın sesini açar. Mac'in sesi paylaşılamaz.</td></tr><tr><td>Sohbet</td><td>İki taraf da yazabilir. Yazılanlar oturum bitince silinir.</td></tr><tr><td>Üç nokta menüsü</td><td>Ekran görüntüsü, videoya kaydetme, yalnızca izleme, kilitleme, yeniden başlatma ve kapatma.</td></tr><tr><td>Uyandır</td><td>Kayıtlı bilgisayarın menüsündedir. Aynı yerel ağda olmanız ve o bilgisayarda Wake-on-LAN'ın açık olması gerekir.</td></tr></table>
@@ -66,7 +71,7 @@
       <h3>Kimlik numarası çıkmıyor ya da site açılmıyor</h3><p>İnternet sağlayıcınız <code>rivadesk.vercel.app</code> adresini engelliyor olabilir. Bilgisayarı telefonunuzun internetine bağlayıp programı yeniden açın. Numara orada çıkıyorsa sorun ev internetinizdedir. Windows sürümünü <a href="https://github.com/utkuince07/rivadesk/raw/main/yayin/indir/@WIN-AD@">GitHub'dan da indirebilirsiniz</a>. İki cihaz aynı ağdaysa kimlik olmadan, mavi karttaki yerel ağ adresiyle bağlanabilirsiniz.</p>
       <h3>Aynı ağda bağlanamıyorum</h3><p>Karşı bilgisayarın güvenlik duvarında TCP 7420 açık olmalı. Misafir Wi-Fi ağları cihazları birbirinden ayırabilir; ana ağa geçin.</p>
       <h3>“Port 7420 başka bir programda açık” yazıyor</h3><p>Riva Desk iki kez açılmış olabilir. Diğer pencereyi kapatın.</p>
-      <h3>Ekranı görüyorum ama fare çalışmıyor</h3><p>Karşı tarafta “Fare ve klavye” izni kapalı olabilir. Mac'te Erişilebilirlik iznini, Wayland'da uzaktan etkileşim seçeneğini de kontrol edin. Windows'un yönetici pencereleri uzaktan kullanılamaz.</p>
+      <h3>Ekranı görüyorum ama fare çalışmıyor</h3><p>Karşı tarafta “Fare ve klavye” izni kapalı olabilir. Mac'te Erişilebilirlik iznini, Wayland'da uzaktan etkileşim seçeneğini de kontrol edin. Windows'un yönetici pencereleri için o bilgisayarda <a href="#yonetici">kurulum</a> gerekir.</p>
       <h3>Bazı harfler yazılmıyor</h3><p>Wayland kullanan Linux'ta yalnızca o bilgisayarın klavye düzenindeki harfler yazılabilir. Türkçe harfler için orada Türkçe klavye düzenini ekleyip seçin.</p>
       <h3>Görüntü takılıyor</h3><p>Oturum penceresindeki kalite menüsünden çözünürlüğü 720p ya da 480p yapın. İki cihazda da son sürüm olsun, akıcı video için 0.6.0 ve üstü gerekir.</p>
     </section>
