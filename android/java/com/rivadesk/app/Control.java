@@ -136,6 +136,8 @@ public final class Control extends AccessibilityService {
     private void button(int button, boolean down) {
         if (button == 0) {
             endScroll();
+            // Basışı ekranı uyandırmaya giden tıklamanın yalnız bırakılması gelir.
+            if (!down && !pressed) return;
             pressed = down;
             touch(down ? DOWN : UP, x, y);
         } else if (down) {

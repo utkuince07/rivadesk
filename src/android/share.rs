@@ -168,9 +168,9 @@ impl ScreenSource for Phone {
     fn monitors(&mut self) -> Result<Vec<String>> {
         // İlk kare gelmeden oturum açılmaz: karşı taraf siyah ekrana bakmasın.
         let (f, wait) =
-            ARRIVED.wait_timeout_while(FRAME.lock().unwrap(), Duration::from_secs(5), |f| !f.fresh).unwrap();
+            ARRIVED.wait_timeout_while(FRAME.lock().unwrap(), Duration::from_secs(20), |f| !f.fresh).unwrap();
         if wait.timed_out() {
-            bail!("telefonun ekranı alınamadı");
+            bail!("telefon görüntü vermedi");
         }
         Ok(vec![format!("1: {}×{}", f.w, f.h)])
     }

@@ -474,11 +474,7 @@ impl Host {
         };
         if let Some(why) = reject {
             w.send(&ToViewer::Rejected(why.into())).await?;
-            // Mesaj ulaşmadan bağlantıyı koparma.
-            let _ = tokio::time::timeout(Duration::from_secs(3), async {
-                while r.recv::<ToHost>().await.is_ok() {}
-            })
-            .await;
+            drain(&mut r).await;
             bail!("{name}: {why}");
         }
         self.log(true, format!("{name} ({address}) bağlandı"));
@@ -576,7 +572,15 @@ impl Host {
 
         let (me, sh) = (self.clone(), shared.clone());
         std::thread::spawn(move || me.capture_thread(sh, info_tx, frame_tx, video));
-        let monitors = info_rx.await.context("yakalama başlamadı")??;
+        let monitors = match info_rx.await.context("yakalama başlamadı").flatten() {
+            Ok(m) => m,
+            Err(e) => {
+                // Karşı taraf nedensiz bir kopma görmesin.
+                w.send(&ToViewer::Rejected(format!("Karşı tarafın ekranı alınamadı: {e:#}"))).await?;
+                drain(&mut r).await;
+                return Err(e);
+            }
+        };
         let _awake = os::KeepAwake::new();
         let resume = rand::random();
         self.update(|s| {
@@ -1061,4 +1065,10 @@ impl Drop for StopOnDrop {
     fn drop(&mut self) {
         self.0.with(|s| s.stop = true);
     }
+}
+
+/// Son mesaj ulaşmadan bağlantıyı koparma.
+async fn drain<R: AsyncRead + Unpin>(r: &mut SecureReader<R>) {
+    let rest = async { while r.recv::<ToHost>().await.is_ok() {} };
+    let _ = tokio::time::timeout(Duration::from_secs(3), rest).await;
 }
