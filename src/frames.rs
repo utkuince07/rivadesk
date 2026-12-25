@@ -42,7 +42,7 @@ fn shrunk(w: u32, h: u32, limit: u32) -> Option<(u32, u32)> {
 }
 
 /// 4 baytlık pikselleri `from` boyundan `to` boyuna ölçekler.
-pub fn resize(px: &[u8], from: (usize, usize), to: (usize, usize)) -> Result<Vec<u8>> {
+fn resize(px: &[u8], from: (usize, usize), to: (usize, usize)) -> Result<Vec<u8>> {
     use fast_image_resize::{images, FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
     anyhow::ensure!(px.len() == from.0 * from.1 * 4, "geçersiz kare");
     let from = images::ImageRef::new(from.0 as u32, from.1 as u32, px, PixelType::U8x4)?;
@@ -92,10 +92,8 @@ struct Job {
 struct Back {
     /// İşi biten kare bellekleri.
     pool: Vec<Yuv>,
+    /// Video kodlanamıyor.
     broken: bool,
-    /// Son ölçüm penceresindeki video kareleri ve kodlanma süreleri toplamı.
-    frames: u32,
-    spent: Duration,
 }
 
 /// VP9 kodlaması; hazırlıkla aynı anda, ayrı iş parçacığında yürüyebilsin diye ayrıdır.
@@ -108,14 +106,11 @@ impl Filmer {
     pub fn finish(&mut self, work: Work) -> Vec<ToViewer> {
         let Work { mut msgs, film } = work;
         let Some(mut job) = film else { return msgs };
-        let started = Instant::now();
         let data = self.encode(&mut job);
         let mut back = self.back.lock().unwrap();
         back.pool.push(job.yuv);
         match data {
             Ok(data) => {
-                back.frames += 1;
-                back.spent += started.elapsed();
                 // Yeni boyut bildirimi her şeyden önce gitmeli.
                 msgs.push(ToViewer::Video { data, rects: job.rects });
             }
@@ -152,10 +147,6 @@ pub struct FrameEncoder {
     /// Video karelerinin sırası ve her karo satırının en son değiştiği kare.
     frame: u64,
     row_changed: Vec<u64>,
-    /// Karşı taraf küçük kodlanmış videoyu büyütebiliyor.
-    pub scaling: bool,
-    /// Videonun kodlandığı boyutun özgününe oranı: makine yetişemezse küçülür.
-    scale: f64,
     /// Değişmese de tamamı gönderilecek.
     resend: bool,
     quality: Quality,
@@ -170,12 +161,6 @@ pub struct FrameEncoder {
 }
 
 const SETTLE: Duration = Duration::from_millis(350);
-/// 60 kare/sn için videonun kare başına süresi: aşılırsa hedefe inecek kadar küçük kodlanır.
-const TOO_SLOW: Duration = Duration::from_micros(15_500);
-const COMFORTABLE: Duration = Duration::from_millis(13);
-/// Karar için ortalaması alınan kare sayısı.
-const WINDOW: u32 = 40;
-const MIN_SCALE: f64 = 0.5;
 /// Karşılaştırma için kabaca JPEG boyutları (bayt).
 const TILE_BYTES: usize = 500;
 const SHARP_TILE_BYTES: usize = 2000;
@@ -195,8 +180,6 @@ impl FrameEncoder {
             back: Arc::default(),
             frame: 0,
             row_changed: vec![],
-            scaling: false,
-            scale: 1.0,
             resend: false,
             quality,
             limit: 0,
@@ -218,34 +201,8 @@ impl FrameEncoder {
 
     pub fn set_quality(&mut self, q: Quality) {
         self.quality = q;
-        self.restart(1.0);
+        self.fresh = true;
         self.reset();
-    }
-
-    /// Video baştan, verilen ölçekte başlar.
-    fn restart(&mut self, scale: f64) {
-        (self.fresh, self.scale) = (true, scale);
-        let mut b = self.back.lock().unwrap();
-        (b.frames, b.spent) = (0, Duration::ZERO);
-    }
-
-    /// Kodlama 60 kare/sn'ye yetişmiyorsa hareketli görüntüyü küçült; duran yerler yine tam netleşir.
-    fn keep_up(&mut self) {
-        let mut b = self.back.lock().unwrap();
-        if std::mem::take(&mut b.broken) {
-            (self.video_ok, self.resend) = (false, true);
-        }
-        if b.frames < WINDOW {
-            return;
-        }
-        let mean = b.spent / b.frames;
-        (b.frames, b.spent) = (0, Duration::ZERO);
-        drop(b);
-        if self.scaling && self.quality != Quality::Best && mean > TOO_SLOW && self.scale > MIN_SCALE + 0.01 {
-            // Süre piksel sayısıyla orantılıdır.
-            let f = (COMFORTABLE.as_secs_f64() / mean.as_secs_f64()).sqrt();
-            self.restart((self.scale * f).max(MIN_SCALE));
-        }
     }
 
     pub fn set_limit(&mut self, limit: u32) {
@@ -266,7 +223,9 @@ impl FrameEncoder {
     pub fn prepare(&mut self, shot: Option<Shot>, kbps: u32) -> Result<Work> {
         let now = Instant::now();
         let (mut out, mut film) = (vec![], None);
-        self.keep_up();
+        if std::mem::take(&mut self.back.lock().unwrap().broken) {
+            (self.video_ok, self.resend) = (false, true);
+        }
         let again = self.again.take();
         let mut unused = None;
         let shot = match shot.or(again) {
@@ -294,7 +253,7 @@ impl FrameEncoder {
                 let dirty = if full {
                     if (w, h) != (self.w, self.h) {
                         out.push(ToViewer::Resize { w: shot.w, h: shot.h });
-                        self.restart(1.0);
+                        self.fresh = true;
                     }
                     (self.w, self.h, self.bgra) = (w, h, shot.bgra);
                     self.blurry = vec![false; tiles];
@@ -334,7 +293,12 @@ impl FrameEncoder {
                 *s = self.frame;
             }
             if self.video_ok && count > (per_frame / TILE_BYTES).clamp(1, 12) {
-                film = Some(self.film(&dirty, cols, rows, kbps * 9 / 10, max_q)?);
+                // Hat ne kadar hızlı olursa olsun, daha çok bit iki tarafta da yalnızca işlemci harcar.
+                let enough = match self.quality {
+                    Quality::Best => u32::MAX,
+                    _ => (self.w * self.h * 60 / 8000) as u32,
+                };
+                film = Some(self.film(&dirty, cols, rows, (kbps * 9 / 10).min(enough), max_q)?);
                 self.blurry.iter_mut().zip(&dirty).for_each(|(b, d)| *b |= d);
             } else {
                 out.extend(self.jpegs(&dirty, cols, rows, fast_q)?);
@@ -358,22 +322,14 @@ impl FrameEncoder {
     }
 
     fn film(&mut self, dirty: &[bool], cols: usize, rows: usize, kbps: u32, max_q: u32) -> Result<Job> {
-        let part = |n: usize| ((n as f64 * self.scale / 2.0).round() as usize * 2).clamp(2, n.max(2));
-        let full = (self.w, self.h);
-        let size = if self.scale < 1.0 { (part(full.0), part(full.1)) } else { full };
         let yuv = {
             let mut b = self.back.lock().unwrap();
-            b.pool.retain(|y| y.size() == size);
+            b.pool.retain(|y| y.size() == (self.w, self.h));
             b.pool.pop()
         };
-        let mut yuv = yuv.unwrap_or_else(|| Yuv::new(size.0, size.1));
-        if size == full {
-            let old: Vec<_> = self.row_changed.iter().map(|c| *c > yuv.seen).collect();
-            yuv.update(&self.prev, self.bgra, &old, TILE)?;
-        } else {
-            let small = resize(&self.prev, full, size)?;
-            yuv.update(&small, self.bgra, &vec![true; size.1.div_ceil(TILE)], TILE)?;
-        }
+        let mut yuv = yuv.unwrap_or_else(|| Yuv::new(self.w, self.h));
+        let old: Vec<_> = self.row_changed.iter().map(|c| *c > yuv.seen).collect();
+        yuv.update(&self.prev, self.bgra, &old, TILE)?;
         yuv.seen = self.frame;
         let rects = regions(dirty, cols, rows).into_iter().map(|r| {
             let (x, y, w, h) = self.pixels(r);
@@ -572,37 +528,27 @@ mod tests {
         assert_eq!(settle(&mut e), 1000 * 700);
     }
 
+    /// Kare bellekleri dönüşümlü kullanılırken eski satır kalmamalı.
     #[test]
-    fn slow_machine_films_smaller_but_sharpens_fully() {
+    fn overlapping_frames_stay_exact() {
         let mut e = Both::new(Quality::Balanced, true);
         let mut dec = crate::video::Decoder::new().unwrap();
-        let mut film = |e: &mut Both, c: u8| {
-            let mut s = shot(1000, 700);
-            s.px.fill(c);
-            let m = e.encode(Some(s), 8000).unwrap();
-            let Some(ToViewer::Video { data, rects }) = m.last() else { panic!("video gelmedi") };
-            assert_eq!(rects.iter().map(|r| r.2 * r.3).sum::<u32>(), 1000 * 700);
-            let got = dec.frame(data, 1000, 700, &[(936, 636, 64, 64)]).unwrap();
-            assert!(got[0].chunks(4).all(|p| p[0].abs_diff(c) < 6), "{c}: {:?}", &got[0][..4]);
-            data.len()
-        };
-        let slow = |e: &Both| {
-            let mut b = e.0.back.lock().unwrap();
-            (b.frames, b.spent) = (WINDOW, WINDOW * Duration::from_millis(26));
-        };
-        film(&mut e, 10);
-        slow(&e);
-        film(&mut e, 60);
-        assert_eq!(e.0.scale, 1.0, "eski sürüm küçük kareyi açamaz");
-        e.0.scaling = true;
-        slow(&e);
-        film(&mut e, 110);
-        assert!((e.0.scale - 0.707).abs() < 0.01, "{}", e.0.scale);
-        film(&mut e, 160);
-        slow(&e);
-        film(&mut e, 210);
-        assert!((e.0.scale - MIN_SCALE).abs() < 0.01, "{}", e.0.scale);
-        assert_eq!(settle(&mut e), 1000 * 700);
+        let (mut waiting, mut px) = (None, shot(1000, 700).px);
+        for i in 0..12usize {
+            let row = i * 5 % 10 * 64;
+            px[row * 4000..(row + 60) * 4000].fill(20 + i as u8 * 18);
+            let s = Shot { px: px.clone(), ..shot(1000, 700) };
+            let w = e.0.prepare(Some(s), 20_000).unwrap();
+            // Önceki kare kodlanırken yenisi hazırlanmış olur.
+            let Some((work, want)) = waiting.replace((w, px.clone())) else { continue };
+            for m in e.1.finish(work) {
+                let ToViewer::Video { data, .. } = m else { continue };
+                let got = dec.frame(&data, 1000, 700, &[(0, 0, 1000, 700)]).unwrap();
+                let color = |v: &[u8]| v.chunks(4).flat_map(|p| [p[0], p[1], p[2]]).collect::<Vec<_>>();
+                let err: u64 = color(&got[0]).iter().zip(color(&want)).map(|(a, b)| a.abs_diff(b) as u64).sum();
+                assert!(err / (want.len() as u64) < 4, "{i}: sapma {err}");
+            }
+        }
     }
 
     #[test]

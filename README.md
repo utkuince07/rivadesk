@@ -150,8 +150,8 @@ Bağlantılar uçtan uca şifrelidir: SPAKE2 ile el sıkışma, ChaCha20-Poly130
 
 - Uzaktan yazdırma, ekran karartma ve ekran üzerine çizim yok. macOS kendi sesini paylaşamaz.
 - Yeni özellikler iki tarafta da 0.7 ister; 0.6 ile bağlantı onlarsız çalışmaya devam eder.
-- Video işlemcide kodlanır. 60 kare 1080p için ölçüldü (4 çekirdek 2,1 GHz'de kare başına
-  yaklaşık 12 ms); 4K ekranda ve eski işlemcilerde kare hızı daha düşük olur.
+- Video işlemcide kodlanır. 4 çekirdek 2,1 GHz'de 1080p 60 kareye ulaşır, 1440p
+  40-50 karede kalır; 4K ekranda ve eski işlemcilerde kare hızı daha düşük olur.
 - macOS'ta ekran eski ve yavaş yoldan yakalanır, 60 kareye ulaşması beklenmez.
 - Windows'ta yönetici onayı (UAC), yönetici pencereleri ve kilit ekranı yalnızca Riva Desk
   kuruluysa kontrol edilir (bkz. [Kurulum](#kurulum)). Bilgisayar açıldıktan sonra ilk kez oturum

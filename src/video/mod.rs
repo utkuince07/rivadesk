@@ -13,7 +13,8 @@ extern "C" {
         d: *mut RawDec,
         data: *const u8,
         len: c_uint,
-        size: *mut [c_uint; 2],
+        w: c_uint,
+        h: c_uint,
         planes: *mut [*const u8; 3],
         strides: *mut [c_int; 3],
     ) -> c_int;
@@ -46,21 +47,16 @@ impl Decoder {
     }
 
     /// Kareyi çözer, istenen bölgeleri RGBA olarak verir. Bölgeler `w`×`h` içinde olmalı.
-    /// Gönderen yetişemediğinde kareyi daha küçük kodlar; o zaman `w`×`h` boyuna büyütülür.
     pub fn frame(&mut self, data: &[u8], w: usize, h: usize, rects: &[Rect]) -> Result<Vec<Vec<u8>>> {
         ensure!(w > 0 && h > 0 && !data.is_empty() && rects.iter().all(|r| r.0 + r.2 <= w && r.1 + r.3 <= h));
         let (mut planes, mut strides) = ([std::ptr::null(); 3], [0; 3]);
-        let mut coded = [w as c_uint, h as c_uint];
         // GÜVENLİK: veri uzunluğuyla verilir; C tarafı boyutu ve biçimi denetler.
         let r = unsafe {
-            rv_dec_frame(self.0, data.as_ptr(), c_uint::try_from(data.len())?, &mut coded, &mut planes, &mut strides)
+            rv_dec_frame(self.0, data.as_ptr(), c_uint::try_from(data.len())?, w as _, h as _, &mut planes, &mut strides)
         };
         if r != 0 {
             bail!("video karesi çözülemedi");
         }
-        let full = (w, h);
-        let (w, h) = (coded[0] as usize, coded[1] as usize);
-        ensure!(w > 0 && h > 0);
         let size = [(w, h), (w.div_ceil(2), h.div_ceil(2)), (w.div_ceil(2), h.div_ceil(2))];
         let mut src = [(&[][..], 0); 3];
         for i in 0..3 {
@@ -70,19 +66,7 @@ impl Decoder {
             // GÜVENLİK: libvpx düzlemi en az bu kadar satır ve sütun içerir, `self` ödünçken değişmez.
             src[i] = (unsafe { std::slice::from_raw_parts(planes[i], stride * (ph - 1) + pw) }, stride);
         }
-        if (w, h) == full {
-            return Ok(rects.par_iter().map(|&r| to_rgba(src, r)).collect());
-        }
-        const BAND: usize = 32;
-        let mut small = vec![0; w * h * 4];
-        small.par_chunks_mut(w * 4 * BAND).enumerate().for_each(|(i, out)| {
-            out.copy_from_slice(&to_rgba(src, (0, i * BAND, w, BAND.min(h - i * BAND))));
-        });
-        let big = crate::frames::resize(&small, (w, h), full)?;
-        let cut = |&(x, y, rw, rh): &Rect| {
-            (y..y + rh).flat_map(|row| &big[(row * full.0 + x) * 4..][..rw * 4]).copied().collect()
-        };
-        Ok(rects.par_iter().map(cut).collect())
+        Ok(rects.par_iter().map(|&r| to_rgba(src, r)).collect())
     }
 }
 
@@ -328,21 +312,6 @@ mod tests {
     }
 
     #[test]
-    fn small_frames_are_enlarged() {
-        let small = picture(320, 200, 0);
-        let data = Encoder::new(320, 200, 20_000, 30).unwrap().frame(&small, false, &[true; 4], 64, 20_000).unwrap();
-        let got = Decoder::new().unwrap().frame(&data, 640, 400, &[(0, 0, 640, 400), (100, 50, 64, 64)]).unwrap();
-        let mut err = 0;
-        for y in 0..400 {
-            for x in 0..640 * 4 {
-                err += got[0][y * 2560 + x].abs_diff(small[y / 2 * 1280 + x / 8 * 4 + x % 4]) as u64;
-            }
-        }
-        assert!(err / (640 * 400 * 4) < 8, "sapma {err}");
-        assert_eq!(got[1][..256], got[0][(50 * 640 + 100) * 4..][..256]);
-    }
-
-    #[test]
     fn hostile_data_is_an_error() {
         let mut dec = Decoder::new().unwrap();
         assert!(dec.frame(&[0; 40], 64, 64, &[]).is_err());
@@ -351,7 +320,7 @@ mod tests {
             .unwrap()
             .frame(&[90; 128 * 128 * 4], false, &[true; 2], 64, 1000)
             .unwrap();
-        // Bildirilenden büyük kare ve kare dışına taşan bölge.
+        // Bildirilenden farklı boyut ve kare dışına taşan bölge.
         assert!(dec.frame(&data, 64, 64, &[]).is_err());
         assert!(dec.frame(&data, 128, 100, &[]).is_err());
         assert!(dec.frame(&data, 128, 128, &[(100, 0, 64, 64)]).is_err());

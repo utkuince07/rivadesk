@@ -665,7 +665,6 @@ impl Host {
                 };
                 match msg {
                     ToHost::Ping(t) if hello_level(t).is_some() => {
-                        shared.with(|s| s.scaling = hello_level(t) >= Some(5));
                         let _ = ctl_tx.send(ToViewer::Features(Features { version: LEVEL, mac: os::mac() }));
                         self.update(|s| s.talk = Some(ctl_tx.clone()));
                     }
@@ -1006,7 +1005,6 @@ fn prepare_loop(
             if let Some(n) = s.limit.take() {
                 enc.set_limit(n);
             }
-            enc.scaling = s.scaling;
             s.want = true;
             s.spare = std::mem::take(&mut enc.spare);
             shared.cond.notify_all();
@@ -1057,8 +1055,6 @@ struct StreamInner {
     quality: Option<Quality>,
     /// Yeni istenen çözünürlük sınırı.
     limit: Option<u32>,
-    /// İzleyen, küçük kodlanmış videoyu büyütebiliyor.
-    scaling: bool,
     geometry: Geometry,
 }
 

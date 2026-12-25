@@ -40,7 +40,8 @@ rv_enc *rv_enc_new(unsigned w, unsigned h, unsigned threads, unsigned kbps, unsi
   c->g_pass = VPX_RC_ONE_PASS;
   c->rc_end_usage = VPX_CBR;
   c->rc_target_bitrate = kbps;
-  c->rc_min_quantizer = 6;
+  // Hareketliyken gözün seçemeyeceği inceliğe bit ve işlemci harcanmaz; durunca zaten keskinleşir.
+  c->rc_min_quantizer = max_q > 50 ? 20 : 6;
   e->max_q = max_q;
   c->rc_max_quantizer = worst(kbps, max_q);
   c->rc_undershoot_pct = 50;
@@ -121,23 +122,20 @@ vpx_codec_ctx_t *rv_dec_new(unsigned threads) {
   return d;
 }
 
-// Yalnızca size'ı (genişlik, yükseklik) aşmayan 8 bit I420 kabul edilir; karenin kendi boyutu oraya yazılır.
-// Düzlemler bir sonraki çağrıya dek geçerli.
-int rv_dec_frame(vpx_codec_ctx_t *d, const unsigned char *data, unsigned len, unsigned size[2],
+// Yalnızca beklenen boyutta 8 bit I420 kabul edilir. Düzlemler bir sonraki çağrıya dek geçerli.
+int rv_dec_frame(vpx_codec_ctx_t *d, const unsigned char *data, unsigned len, unsigned w, unsigned h,
                  const unsigned char *planes[3], int strides[3]) {
   // Boyut, bellek ayrılmadan önce başlıktan denetlenir; ara karelerde bu bilgi yoktur.
   vpx_codec_stream_info_t si;
   memset(&si, 0, sizeof(si));
   si.sz = sizeof(si);
   if (vpx_codec_peek_stream_info(vpx_codec_vp9_dx(), data, len, &si) == VPX_CODEC_OK && si.is_kf &&
-      (si.w > size[0] || si.h > size[1]))
+      (si.w != w || si.h != h))
     return -1;
   if (vpx_codec_decode(d, data, len, 0, 0)) return -1;
   vpx_codec_iter_t it = 0;
   vpx_image_t *img = vpx_codec_get_frame(d, &it);
-  if (!img || img->fmt != VPX_IMG_FMT_I420 || img->d_w > size[0] || img->d_h > size[1]) return -1;
-  size[0] = img->d_w;
-  size[1] = img->d_h;
+  if (!img || img->fmt != VPX_IMG_FMT_I420 || img->d_w != w || img->d_h != h) return -1;
   for (int i = 0; i < 3; i++) {
     planes[i] = img->planes[i];
     strides[i] = img->stride[i];

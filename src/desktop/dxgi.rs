@@ -12,7 +12,7 @@ use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::Threading::*;
 
 /// Ekran değişmezse bir yakalamanın en uzun bekleyeceği süre.
-const WAIT_MS: u32 = 16;
+const WAIT_MS: u64 = 16;
 
 /// Windows, penceresi arkada ya da simge durumunda olan programı yavaşlatır ve zamanlayıcısını
 /// kabalaştırır; paylaşan bilgisayarda pencere hep öyledir ve kare hızı düşer.

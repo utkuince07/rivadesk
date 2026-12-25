@@ -1,5 +1,14 @@
 [
  {
+  "surum": "0.9.1",
+  "tarih": "2026-12-25",
+  "notlar": [
+   "Daha akıcı görüntü: ekran daha hızlı sıkıştırılıp açılır, kare hızı 60'a yaklaşır. Kazanç için iki tarafı da güncelleyin",
+   "Yavaş telefon ya da bilgisayardan izlerken görüntü kalitesi artık boşuna düşmez",
+   "Windows: paylaşan bilgisayarda Riva Desk penceresi arkadayken sistemin programı yavaşlatması önlenir"
+  ]
+ },
+ {
   "surum": "0.9.0",
   "tarih": "2026-12-25",
   "notlar": [
