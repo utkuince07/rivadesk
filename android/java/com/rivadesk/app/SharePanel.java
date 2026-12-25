@@ -9,6 +9,10 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -66,7 +70,7 @@ final class SharePanel {
         boolean on = Share.live != null;
         JSONObject ask = s == null ? null : s.optJSONObject("request"), peer = s == null ? null : s.optJSONObject("active");
         if (ask != null) request(ask);
-        top.addView(ui.label(peer != null ? peer.optString("name") + " bağlı" : "Bu telefona bağlan", 24, ui.text, true), ui.wide(20));
+        top.addView(ui.label(peer != null ? peer.optString("name") + " bağlı" : "Bu telefonu paylaş", 24, ui.text, true), ui.wide(20));
         top.addView(ui.label(peer != null ? "Bu telefonun ekranını görüyor."
                 : on ? "Karşı tarafta Riva Desk'i açıp bu adresi ve parolayı yazın."
                 : "Bu telefonun ekranını bilgisayardan ya da başka bir telefondan görün ve kontrol edin.",
@@ -120,8 +124,21 @@ final class SharePanel {
         LinearLayout row = line(password, 22, "Parolayı kopyala", Ui.COPY, () -> copy(password));
         row.addView(ui.iconButton(Ui.REFRESH, "Yeni parola", Color.WHITE, Core::hostPassword));
         card.addView(row);
+        String local = local();
+        if (!local.isEmpty()) card.addView(ui.label("Aynı Wi-Fi ağında: " + local, 13, 0xccffffff, false), ui.wide(4));
         if (net.equals("failed")) card.addView(ui.label(s.optString("why"), 13, Color.WHITE, true), ui.wide(6));
         top.addView(card, ui.wide(16));
+    }
+
+    /** İnternet kimliği olmadan da bağlanılabilen yerel adres. */
+    private String local() {
+        ConnectivityManager m = a.getSystemService(ConnectivityManager.class);
+        LinkProperties p = m.getLinkProperties(m.getActiveNetwork());
+        NetworkCapabilities c = m.getNetworkCapabilities(m.getActiveNetwork());
+        if (p == null || c == null || c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "";
+        for (LinkAddress l : p.getLinkAddresses())
+            if (l.getAddress() instanceof java.net.Inet4Address) return l.getAddress().getHostAddress();
+        return "";
     }
 
     private LinearLayout line(String text, float size, String tip, char icon, Runnable tap) {

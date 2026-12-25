@@ -74,7 +74,7 @@ public final class Control extends AccessibilityService {
     /** Çekirdekten gelen iş; ana iş parçacığında. */
     void job(char kind, String arg) {
         if (kind == 't') {
-            write(arg);
+            type(true, () -> write(arg));
             return;
         }
         int[] n = new int[2];
@@ -86,7 +86,7 @@ public final class Control extends AccessibilityService {
             case 'm': move(n[0], n[1]); break;
             case 'b': button(n[0], n[1] == 1); break;
             case 's': scroll(n[0], n[1]); break;
-            case 'k': key(n[0], n[1]); break;
+            case 'k': type(false, () -> key(n[0], n[1])); break;
             case 'l': if (Build.VERSION.SDK_INT >= 28) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN); break;
             case 'r': lift(); break;
             default: break;
@@ -250,6 +250,39 @@ public final class Control extends AccessibilityService {
 
     // ---- Klavye ----
 
+    private static final class Stroke {
+        final boolean text;
+        final Runnable run;
+
+        Stroke(boolean text, Runnable run) {
+            this.text = text;
+            this.run = run;
+        }
+    }
+
+    private final ArrayDeque<Stroke> strokes = new ArrayDeque<>();
+    /** Gönderilen son özel tuşun uygulamada işlenmiş olacağı an. */
+    private long settled;
+    private final Runnable next = this::next;
+
+    /** Uygulama özel tuşu yazıdan geç işler: tuştan sonraki yazı kısa süre bekler ki sıra bozulmasın. */
+    private void type(boolean text, Runnable run) {
+        strokes.add(new Stroke(text, run));
+        if (strokes.size() == 1) next();
+    }
+
+    private void next() {
+        while (!strokes.isEmpty()) {
+            long wait = strokes.peek().text ? settled - SystemClock.uptimeMillis() : 0;
+            if (wait > 0) {
+                main.postDelayed(next, wait);
+                return;
+            }
+            strokes.peek().run.run();
+            strokes.poll();
+        }
+    }
+
     private void key(int code, int mods) {
         boolean ctrl = (mods & Core.CTRL) != 0, alt = (mods & Core.ALT) != 0, shift = (mods & Core.SHIFT) != 0;
         if (code == Core.ESC && !ctrl) {
@@ -307,6 +340,7 @@ public final class Control extends AccessibilityService {
             c.sendKeyEvent(new KeyEvent(now, now, a, k, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
                     KeyEvent.FLAG_SOFT_KEYBOARD | KeyEvent.FLAG_KEEP_TOUCH_MODE));
         }
+        settled = now + 50;
         return true;
     }
 

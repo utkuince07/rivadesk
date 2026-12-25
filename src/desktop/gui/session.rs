@@ -18,6 +18,8 @@ pub struct View {
     /// Pencere hâlindeyken de araç çubuğunu gizle.
     hide_bar: bool,
     bar_open: bool,
+    /// Kare başında açık bir menü vardı.
+    menu: bool,
     canvas_top: f32,
     hint_until: Option<Instant>,
     pub quality: Quality,
@@ -55,6 +57,7 @@ impl View {
             pixels: vec![],
             hide_bar: false,
             bar_open: false,
+            menu: false,
             canvas_top: 0.0,
             hint_until: None,
             quality,
@@ -209,6 +212,9 @@ impl View {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{} - Riva Desk", info.name)));
         }
         ctx.request_repaint_after(Duration::from_secs(1));
+
+        // Çubuk çizilirken Esc menüyü kapatır; o basış karşı tarafa gitmez.
+        self.menu = egui::Popup::is_any_open(&ctx);
 
         // Olayın kendi `modifiers` alanı: Shift aynı karede bırakılmış olabilir.
         let toggle = ctx.input(|i| {
@@ -790,7 +796,7 @@ impl View {
                         send(InputMsg::Scroll { dx: -x as i16, dy: -y as i16 });
                     }
                 }
-                _ if !focused => {}
+                _ if !focused || self.menu => {}
                 egui::Event::Paste(text) => {
                     self.session.send(ToHost::Clipboard(text));
                     // Uzak panonun yazılması için pano mesajı önce gider.

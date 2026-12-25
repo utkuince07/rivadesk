@@ -13,6 +13,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -204,9 +205,25 @@ public final class Share extends Service {
 
         @Override
         public void onDisplayChanged(int id) {
-            if (id == Display.DEFAULT_DISPLAY && measure()) attach();
+            if (id == Display.DEFAULT_DISPLAY) turned();
         }
     };
+
+    private final Runnable look = () -> {
+        if (on && measure()) attach();
+    };
+
+    /** Android haberi yeni ölçü hazır olmadan verebilir: kısa aralıklarla birkaç kez bakılır. */
+    private void turned() {
+        main.removeCallbacks(look);
+        for (int ms : new int[] {0, 60, 200, 600}) main.postDelayed(look, ms);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        turned();
+    }
 
     /** Yakalanacak boyutu bulur; değiştiyse (telefon döndü) true. */
     @SuppressWarnings("deprecation")
@@ -272,7 +289,11 @@ public final class Share extends Service {
     private void run() {
         while (on) {
             String job = Core.hostNext(1000);
-            if (job == null || !on) continue;
+            if (!on) break;
+            if (job == null) {
+                main.post(look);
+                continue;
+            }
             String arg = job.substring(1);
             switch (job.charAt(0)) {
                 case '!': main.post(this::changed); break;
@@ -287,6 +308,13 @@ public final class Share extends Service {
                 }); break;
                 case 'f': Keeper.keep(this, inbox(), new File(arg), text -> {}); break;
                 default: main.post(() -> {
+                    char kind = job.charAt(0);
+                    // Ekran kapalıyken ilk tıklama ya da tuş yalnızca ekranı açar.
+                    if ((kind == 'k' || kind == 't' || kind == 's' || kind == 'b' && arg.endsWith("1"))
+                            && !getSystemService(PowerManager.class).isInteractive()) {
+                        wake();
+                        return;
+                    }
                     Control c = Control.live;
                     if (c != null) c.job(job.charAt(0), arg);
                 });
