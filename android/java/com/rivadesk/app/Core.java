@@ -44,6 +44,26 @@ final class Core {
     static native void get(long id, String path);
     static native void cancel(long id);
 
+    // ---- Bu telefonun paylaşılması (src/android/share.rs); kullanan: Share ve Control ----
+
+    /** `storage`: gelen dosyalar `downloads`a kalıcı yazılabiliyor ve klasörler gösterilebiliyor. */
+    static native void hostStart(String dir, String downloads, String name, String relay, boolean storage);
+    static native void hostStop();
+    /** En çok `ms` bekler; sıradaki iş (ilk harfi türü) ya da null. */
+    static native String hostNext(int ms);
+    /** Paylaşımın durumu (JSON); kapalıysa null. */
+    static native String hostState();
+    static native void hostFrame(java.nio.ByteBuffer rgba, int w, int h, int stride);
+    /** 48 kHz çift kanal; `n` eksiyse ses alınamadı. */
+    static native void hostSound(short[] pcm, int n);
+    static native void hostCopied(String text);
+    static native void hostTouch(boolean on);
+    static native void hostAnswer(boolean yes);
+    static native void hostKick();
+    /** Parolayı yeniler. */
+    static native void hostPassword();
+    static native void hostSay(String text);
+
     /** Bekler. Yeni sürüm bilgisi (JSON), yoksa boş, hata olursa '!' ile başlayan metin. */
     static native String update();
     /** Bekler. Başarılıysa boş, değilse hata. */

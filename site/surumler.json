@@ -1,5 +1,13 @@
 [
  {
+  "surum": "0.9.0",
+  "tarih": "2026-12-25",
+  "notlar": [
+   "Android telefona bağlanma: telefonun ekranını bilgisayardan ya da başka bir telefondan görüp kontrol edin. Telefonda \"Bu telefon\" sekmesinden başlatılır",
+   "Telefona bağlıyken Geri, Ana ekran ve Son uygulamalar düğmeleri; klavye, pano, ses, dosya ve sohbet de çalışır"
+  ]
+ },
+ {
   "surum": "0.8.0",
   "tarih": "2026-12-25",
   "notlar": [

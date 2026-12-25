@@ -55,7 +55,7 @@ impl Explorer {
         }
         let mut open = true;
         let screen = ctx.content_rect().size();
-        egui::Window::new("Karşı bilgisayarın dosyaları")
+        egui::Window::new("Karşı tarafın dosyaları")
             .id(egui::Id::unique("dosyalar"))
             .open(&mut open)
             .collapsible(false)

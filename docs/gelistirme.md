@@ -40,12 +40,13 @@ Dağıtım paketleri Linux'ta üretilir. Her betiğin başında gerekenler yazar
 | `src/relay.rs` | Buluşma/aktarma sunucusu |
 | `aktarici/` | Aynı sunucunun ekran kitaplığı istemeyen tek dosyalık hali (`aktarici/build.sh`) |
 | `src/viewer.rs`, `src/clip.rs` | Bağlanan tarafın ağ kısmı, pano |
-| `src/desktop/host.rs` | Kontrol edilen taraf |
-| `src/desktop/capture.rs`, `input.rs` | Ekran yakalama, fark bulma, kodlama kararı; fare ve klavye |
+| `src/host.rs` | Kontrol edilen taraf; sisteme özgü parçalar `platform::host` ve `android::share` içinde |
+| `src/frames.rs` | Fark bulma, JPEG/VP9 kararı ve kodlama |
+| `src/desktop/capture.rs`, `input.rs` | Ekran yakalama; fare ve klavye |
 | `src/desktop/dxgi.rs`, `x11.rs` | Windows ve X11'de hızlı ekran yakalama |
 | `src/desktop/service.rs`, `bridge.rs` | Windows hizmeti ve SYSTEM yetkili yardımcı: UAC, yönetici pencereleri, kilit ekranı. Pencere programıyla adlı boru ve paylaşılan bellek üzerinden konuşur. Günlük: `Program Files\Riva Desk\hizmet.log` |
 | `src/desktop/setup.rs` | Windows'a kurma, onarma ve kaldırma (`install`, `uninstall` alt komutları) |
-| `src/desktop/pace.rs` | Bit hızını ve kare akışını hatta uydurma |
+| `src/pace.rs` | Bit hızını ve kare akışını hatta uydurma |
 | `src/update.rs` | Güncelleme denetimi, indirme, doğrulama ve yerine koyma |
 | `src/files.rs`, `src/sound.rs` | Dosya aktarımı ve klasör listesi; ses yakalama, kodlama, çalma |
 | `src/desktop/record.rs` | Oturumu WebM olarak kaydetme |
@@ -53,7 +54,7 @@ Dağıtım paketleri Linux'ta üretilir. Her betiğin başında gerekenler yazar
 | `src/desktop/wayland.rs` | Wayland'da portal ile ekran, fare ve klavye |
 | `src/desktop/platform.rs` | Uyku engelleme, sistemle başlatma, eksik izinler |
 | `src/desktop/gui/` | Arayüz: `theme` bileşenler, `home`, `settings`, `session` |
-| `src/android.rs`, `android/` | Telefon uygulamasının Rust köprüsü ve arayüzü |
+| `src/android/`, `android/` | Telefon uygulamasının Rust köprüsü ve arayüzü. Paylaşım: `share.rs`, `Share` (ekran, ses, bildirim), `Control` (erişilebilirlik hizmetiyle dokunma ve yazı) |
 | `paket/` | macOS ve Linux paketleri |
 
 ## Web sitesi

@@ -381,3 +381,35 @@ pub fn missing_permissions() -> Vec<Missing> {
 extern "C" fn AudioHardwareDestroyProcessTap(_tap: u32) -> i32 {
     0
 }
+
+/// `crate::host` için bu bilgisayarın karşılıkları; telefondaki eşi `android::share`.
+pub mod host {
+    pub use super::{power, KeepAwake};
+    pub use crate::capture::open as screen;
+    pub use crate::clip::spawn as clipboard;
+    pub use crate::config::network_identity;
+    pub use crate::files::{download_dir, places};
+    pub use crate::input::open as input;
+    pub use crate::sound::capture as sound;
+    use anyhow::Result;
+
+    pub fn name() -> String {
+        hostname::get().map(|h| h.to_string_lossy().into_owned()).unwrap_or_else(|_| "bilgisayar".into())
+    }
+
+    /// Kullanıcının kendi aktarıcısına kaydolurken gösterilen belirteç ve son kimlik.
+    pub fn relay_identity() -> Result<([u8; 32], Option<u32>)> {
+        let c = crate::config::Config::load()?;
+        Ok((c.token, c.id))
+    }
+
+    /// İnternete çıkan ağ kartının adresi.
+    pub fn mac() -> Option<[u8; 6]> {
+        let m = netdev::get_default_interface().ok()?.mac_addr?.octets();
+        (m != [0; 6]).then_some(m)
+    }
+
+    pub fn saved(p: &std::path::Path) -> String {
+        format!("Dosya kaydedildi: {}", p.display())
+    }
+}

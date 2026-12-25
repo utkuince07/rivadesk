@@ -24,7 +24,8 @@ final class Ui {
             SETTINGS = '\ue272', TRASH = '\ue4a6', PENCIL = '\ue3b4', DOTS = '\ue208', TAP = '\uec90',
             CURSOR = '\ue7c8', MONITOR = '\ue32e', WINDOWS = '\ue692', LINUX = '\ueb02', APPLE = '\ue516',
             CARET = '\ue136', EYE = '\ue220', EYE_OFF = '\ue224', COMMAND = '\ue1c4',
-            SEND = '\ue398', UP = '\ue08e', FOLDER = '\ue24a', PAGE = '\ue230', DOWNLOAD = '\ue20c';
+            SEND = '\ue398', UP = '\ue08e', FOLDER = '\ue24a', PAGE = '\ue230', DOWNLOAD = '\ue20c',
+            PHONE = '\ue1e0', BACK = '\ue138', HOUSE = '\ue18a', RECENT = '\ue45e', CHECK = '\ue184', REFRESH = '\ue094';
 
     private static Typeface regular, semi, icons;
     final Context c;
@@ -186,6 +187,7 @@ final class Ui {
             case "windows": return WINDOWS;
             case "linux": return LINUX;
             case "macos": return APPLE;
+            case "android": return PHONE;
             default: return MONITOR;
         }
     }

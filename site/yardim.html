@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Riva Desk yardım</title>
-<meta name="claude:search" content="Riva Desk uzak masaüstü programının Türkçe yardım sayfası. Mavi başlık alanı, beyaz ya da koyu zemin, solda bölüm menüsü. Windows, macOS, Linux ve Android kurulumu, ilk bağlantı, kimlikle bağlanma, kısayollar, sorun giderme ve programın hangi adreslere bağlandığı.">
+<meta name="claude:search" content="Riva Desk uzak masaüstü programının Türkçe yardım sayfası. Mavi başlık alanı, beyaz ya da koyu zemin, solda bölüm menüsü. Windows, macOS, Linux ve Android kurulumu, ilk bağlantı, bilgisayardan telefona bağlanma, kimlikle bağlanma, kısayollar, sorun giderme ve programın hangi adreslere bağlandığı.">
 <meta name="description" content="Riva Desk kurulumu, ilk bağlantı, internet üzerinden bağlanma ve sorun giderme.">
 <meta name="theme-color" content="#ffffff">
 <script>{let t='light';try{t=localStorage.getItem('riva.tema')||t}catch{}if(t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.dataset.theme='dark'}</script>
@@ -18,7 +18,7 @@
 @UST@<main id="icerik">
 <div class="ust"><div class="in"><h1>Yardım</h1><p>Kurulumdan internet üzerinden bağlanmaya kadar gereken adımlar.</p></div></div>
 <div class="in doc">
-  <aside><nav aria-label="Bu sayfada"><a href="#kurulum">Kurulum</a><a href="#guncelleme">Güncelleme</a><a href="#baglanti">İlk bağlantı</a><a href="#internet">İnternet üzerinden</a><a href="#onaysiz">Kendi bilgisayarınız</a><a href="#yonetici">Yönetici onayı</a><a href="#oturum">Oturum araçları</a><a href="#kisayol">Kısayollar</a><a href="#sorun">Sorun giderme</a><a href="#veri">Veri ve gizlilik</a></nav></aside>
+  <aside><nav aria-label="Bu sayfada"><a href="#kurulum">Kurulum</a><a href="#guncelleme">Güncelleme</a><a href="#baglanti">İlk bağlantı</a><a href="#internet">İnternet üzerinden</a><a href="#telefon">Telefona bağlanma</a><a href="#onaysiz">Kendi bilgisayarınız</a><a href="#yonetici">Yönetici onayı</a><a href="#oturum">Oturum araçları</a><a href="#kisayol">Kısayollar</a><a href="#sorun">Sorun giderme</a><a href="#veri">Veri ve gizlilik</a></nav></aside>
   <div>
     <section id="kurulum"><h2>Kurulum</h2>
       <h3>Windows</h3>
@@ -52,6 +52,13 @@
       <div class="code"><code>curl -fsSL https://rivadesk.vercel.app/kur.sh | sudo bash</code><button type="button">Kopyala</button></div>
       <p>TCP 7419 numaralı kapıyı açın ve sunucunun adresini her cihazda Ayarlar'daki “Aktarıcı sunucu” alanına yazın. Bilgisayarlar o sunucuda yeni birer kimlik alır. Sunucudaki <code>/var/lib/rivadesk</code> klasörünü silmeyin, silinirse kimlikler değişir.</p>
     </section>
+    <section id="telefon"><h2>Bilgisayardan telefona bağlanma</h2>
+      <p>Android telefonun ekranını bilgisayardan ya da başka bir telefondan görüp kontrol edebilirsiniz. Telefonda 0.9.0 ve üstü gerekir.</p>
+      <ol><li>Telefonda Riva Desk'i açıp “Bu telefon” sekmesine geçin.</li><li>“Uzaktan dokunma”ya basın, açılan ayarlarda “Riva Desk uzaktan dokunma”yı açın. Samsung'da önce “Yüklü uygulamalar”a girin. Bunu bir kez yapmak yeter.</li><li>Geri dönüp “Paylaşımı başlat”a basın ve ekran paylaşımına izin verin.</li><li>Çıkan adresi ve parolayı bilgisayardaki Riva Desk'e yazıp Bağlan'a basın.</li><li>Telefonda “Kabul et” deyin.</li></ol>
+      <h3>“Kısıtlanmış ayar” uyarısı çıkıyor</h3><p>Android 13 ve sonrası, siteden kurulan uygulamalarda bu izni ilk başta engeller. Telefonun Ayarlar, Uygulamalar, Riva Desk sayfasını açın, sağ üstteki üç noktadan “Kısıtlanmış ayarlara izin ver”i seçin ve 2. adımı yineleyin.</p>
+      <h3>Bilgisayardan kullanma</h3><p>Sol tık dokunur, basılı tutup çekmek kaydırır, tekerlek de kaydırır. Sağ tık ya da Esc geri gider, orta tuş ana ekrana döner. Klavyeyle yazmak için önce telefondaki yazı kutusuna tıklayın.</p>
+      <p>Uzaktan dokunma kapalıysa ekran yalnızca izlenir. Banka uygulamaları gibi korumalı ekranlar siyah görünür. Yeni telefonlarda ekran kilitlenince paylaşım biter, yeniden başlatmanız gerekir.</p>
+    </section>
     <section id="onaysiz"><h2>Kendi bilgisayarınıza onaysız bağlanma</h2>
       <p>Başında kimsenin olmadığı bir bilgisayar için Ayarlar'dan sabit parola belirleyin, onay istemeden kabul etmeyi ve sistemle birlikte başlatmayı açın. Uzun ve başka yerde kullanmadığınız bir parola seçin: bilen herkes bağlanabilir.</p>
     </section>
@@ -71,7 +78,7 @@
       <h3>Kimlik numarası çıkmıyor ya da site açılmıyor</h3><p>İnternet sağlayıcınız <code>rivadesk.vercel.app</code> adresini engelliyor olabilir. Bilgisayarı telefonunuzun internetine bağlayıp programı yeniden açın. Numara orada çıkıyorsa sorun ev internetinizdedir. Windows sürümünü <a href="https://github.com/utkuince07/rivadesk/raw/main/yayin/indir/@WIN-AD@">GitHub'dan da indirebilirsiniz</a>. İki cihaz aynı ağdaysa kimlik olmadan, mavi karttaki yerel ağ adresiyle bağlanabilirsiniz.</p>
       <h3>Aynı ağda bağlanamıyorum</h3><p>Karşı bilgisayarın güvenlik duvarında TCP 7420 açık olmalı. Misafir Wi-Fi ağları cihazları birbirinden ayırabilir; ana ağa geçin.</p>
       <h3>“Port 7420 başka bir programda açık” yazıyor</h3><p>Riva Desk iki kez açılmış olabilir. Diğer pencereyi kapatın.</p>
-      <h3>Ekranı görüyorum ama fare çalışmıyor</h3><p>Karşı tarafta “Fare ve klavye” izni kapalı olabilir. Mac'te Erişilebilirlik iznini, Wayland'da uzaktan etkileşim seçeneğini de kontrol edin. Windows'un yönetici pencereleri için o bilgisayarda <a href="#yonetici">kurulum</a> gerekir.</p>
+      <h3>Ekranı görüyorum ama fare çalışmıyor</h3><p>Karşı tarafta “Fare ve klavye” izni kapalı olabilir. Mac'te Erişilebilirlik iznini, Wayland'da uzaktan etkileşim seçeneğini de kontrol edin. Karşısı telefonsa orada “Uzaktan dokunma” açık olmalı. Windows'un yönetici pencereleri için o bilgisayarda <a href="#yonetici">kurulum</a> gerekir.</p>
       <h3>Bazı harfler yazılmıyor</h3><p>Wayland kullanan Linux'ta yalnızca o bilgisayarın klavye düzenindeki harfler yazılabilir. Türkçe harfler için orada Türkçe klavye düzenini ekleyip seçin.</p>
       <h3>Görüntü takılıyor</h3><p>Oturum penceresindeki kalite menüsünden çözünürlüğü 720p ya da 480p yapın. İki cihazda da son sürüm olsun, akıcı video için 0.6.0 ve üstü gerekir.</p>
     </section>

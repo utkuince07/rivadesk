@@ -19,8 +19,8 @@
 # Riva Desk
 
 Rust ile yazılmış uzak masaüstü programı. Bilgisayarlarda aynı program hem yardım alan hem yardım
-eden tarafta çalışır. Android uygulaması bu bilgisayarlara bağlanıp onları yönetir; telefonun kendi
-ekranını paylaşmaz. Üyelik ve süre sınırı yok.
+eden tarafta çalışır. Android uygulaması da iki yönlüdür: telefondan bilgisayara, bilgisayardan ya da
+başka bir telefondan bu telefona bağlanılır. Üyelik ve süre sınırı yok.
 
 ## Nasıl çalışır?
 
@@ -111,6 +111,10 @@ Elle çalıştırmak için `rivadesk relay` de aynı işi görür.
 dokunup ikincisinde basılı tutmak sürükler, iki parmak kaydırır veya yakınlaştırır. Araç
 çubuğundaki imleç düğmesi "dokunduğum yere tıkla" kipine geçirir.
 
+**Telefona bağlanmak için** telefonda **Bu telefon** sekmesinden "Uzaktan dokunma"yı açın, **Paylaşımı
+başlat**'a basın, sonra oradaki adresi ve parolayı bilgisayarda yazın. Fare parmak yerine geçer, sağ tık
+geri gider, tekerlek kaydırır. [Adım adım](https://rivadesk.vercel.app/yardim.html#telefon)
+
 **Penceresiz paylaşım** (parolayı bilen, sorulmadan bağlanır):
 
 ```bash
@@ -138,6 +142,8 @@ Bağlantılar uçtan uca şifrelidir: SPAKE2 ile el sıkışma, ChaCha20-Poly130
   kopyasına ekran ve girdi sağlar. O program sizin hesabınızla çalıştığı için, hesabınızda çalışan
   zararlı bir yazılım onu ele geçirirse yönetici onayı pencerelerine de tıklayabilir. Bu bilgisayara
   uzaktan yönetici işi yaptırmayacaksanız kurmayın.
+- Telefonda dokunma, kullanıcının açtığı bir erişilebilirlik hizmetiyle uygulanır. Hizmet, kabul
+  edilmiş bir oturum yokken hiçbir şey yapmaz. Telefonda onaysız bağlanma seçeneği yoktur.
 - Sabit parola, ayar dosyasında düz metin durur (Unix'te yalnızca sahibi okuyabilir).
 
 ## Sınırlar
@@ -149,13 +155,18 @@ Bağlantılar uçtan uca şifrelidir: SPAKE2 ile el sıkışma, ChaCha20-Poly130
 - macOS'ta ekran eski ve yavaş yoldan yakalanır, 60 kareye ulaşması beklenmez.
 - Windows'ta yönetici onayı (UAC), yönetici pencereleri ve kilit ekranı yalnızca Riva Desk
   kuruluysa kontrol edilir (bkz. [Kurulum](#kurulum)). Bilgisayar açıldıktan sonra ilk kez oturum
-  açma ekranı kapsam dışıdır, Ctrl+Alt+Del gönderilemez. Bu özellik Wine ile denendi; gerçek
-  Windows'ta UAC ve kilit ekranı denemesi sürüyor.
+  açma ekranı kapsam dışıdır, Ctrl+Alt+Del gönderilemez. Kilit ekranı gerçek Windows'ta
+  denendi, yönetici onayı penceresi yalnızca Wine ile.
 - macOS sürümü Linux'ta çapraz derlendi, gerçek bir Mac'te henüz denenmedi.
 - Wayland'da paylaşım için masaüstü ortamının uzak masaüstü desteği (GNOME 46 ile denendi)
   gerekir; ilk bağlantıda sistem izin sorar. Desteği olmayan ortamlarda X11 oturumu açın.
 - Wayland'da yalnızca o bilgisayarın klavye düzenindeki harfler yazılabilir ve pano
   paylaşımı XWayland ister.
+- Telefona bağlanmak için paylaşımı telefonda birinin başlatması gerekir; Android ekran iznini her
+  seferinde yeniden sorar. Yeni sürümlerde ekran kilitlenince paylaşım biter. Banka uygulamaları ve
+  parola alanları gibi korumalı ekranlar karşıda siyah görünür.
+- Telefonda kopyalanan metin karşıya yalnızca Ctrl+C ile gider. Telefonun sesi Android 10 ister ve
+  bazı uygulamalar seslerini paylaştırmaz.
 - Android'de uygulama arka plana geçince sistem bağlantıyı kesebilir; dönünce yeniden bağlanır.
 
 ## Geliştirme

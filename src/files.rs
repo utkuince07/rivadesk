@@ -200,6 +200,22 @@ pub fn list(path: &str, places: impl FnOnce() -> Vec<(String, PathBuf)>) -> List
     Listing { path: path.into(), parent, entries, error }
 }
 
+/// Yalnızca bu kullanıcının okuyabileceği dosya.
+pub fn write_private(p: &std::path::Path, data: &[u8]) -> Result<()> {
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    // Önce geçici dosyaya yaz: yarım kalan yazma ayarları bozmasın.
+    let tmp = p.with_extension("tmp");
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    std::io::Write::write_all(&mut o.open(&tmp)?, data)?;
+    std::fs::rename(&tmp, p)?;
+    Ok(())
+}
+
 /// Dosya yöneticisinin başlangıç yerleri: kullanıcının klasörleri ve sürücüler.
 #[cfg(not(target_os = "android"))]
 pub fn places() -> Vec<(String, PathBuf)> {

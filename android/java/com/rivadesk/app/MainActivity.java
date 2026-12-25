@@ -39,14 +39,22 @@ public final class MainActivity extends Activity {
     private EditText address, password;
     private TextView problem;
     private ScrollView scroll;
+    /** "Bu telefon" sekmesi açık mı? */
+    private boolean phone;
+    private SharePanel panel;
     private String keepAddress = "", keepPassword = "";
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         store = new Store(this);
-        if (saved != null) keepAddress = saved.getString("address", "");
-        else showUpdate = getIntent().getBooleanExtra("update", false);
+        if (saved != null) {
+            keepAddress = saved.getString("address", "");
+            phone = saved.getBoolean("phone");
+        } else {
+            showUpdate = getIntent().getBooleanExtra("update", false);
+            phone = getIntent().getBooleanExtra("share", false);
+        }
         Updater.schedule(this);
     }
 
@@ -54,24 +62,29 @@ public final class MainActivity extends Activity {
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         showUpdate = i.getBooleanExtra("update", false);
+        if (i.getBooleanExtra("share", false)) phone = true;
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         visible = false;
+        Share.listener = null;
     }
 
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        out.putString("address", address.getText().toString());
+        out.putString("address", address == null ? keepAddress : address.getText().toString());
+        out.putBoolean("phone", phone);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         visible = true;
+        Share.listener = this::shared;
+        if (asked()) phone = true;
         build();
         // İzin, uygulama en az bir kez işe yaradıktan sonra istenir.
         if (!store.computers().isEmpty()) Updater.askPermission(this);
@@ -90,6 +103,33 @@ public final class MainActivity extends Activity {
     public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
         build();
+    }
+
+    private static boolean asked() {
+        org.json.JSONObject s = Share.state;
+        return s != null && !s.isNull("request");
+    }
+
+    /** Paylaşımın durumu değişti; istek geldiyse öne çıkar. */
+    private void shared() {
+        if (asked() && !phone) {
+            phone = true;
+            build();
+            scroll.scrollTo(0, 0);
+        } else if (phone) {
+            panel.refresh();
+            if (asked()) scroll.smoothScrollTo(0, 0);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request == SharePanel.SCREEN && result == RESULT_OK && data != null) Share.start(this, result, data);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        if (request == SharePanel.PERMISSIONS && panel != null) panel.capture();
     }
 
     private void build() {
@@ -119,20 +159,10 @@ public final class MainActivity extends Activity {
         if (Updater.found != null) {
             page.addView(ui.action("Riva Desk " + Updater.version() + " hazır, güncelle", true, this::updateDialog), ui.wide(16));
         }
-        page.addView(ui.label("Bilgisayara bağlan", 24, ui.text, true), ui.wide(20));
-        page.addView(ui.label("Karşı bilgisayarda görünen adresi ve parolayı yazın.", 15, ui.muted, false), ui.wide(8));
-        page.addView(form(), ui.wide(16));
-
-        List<Store.Computer> list = store.computers();
-        if (list.isEmpty()) {
-            page.addView(ui.label("Nasıl çalışır?", 18, ui.text, true), ui.wide(28));
-            step(page, "1", "Bilgisayarda Riva Desk'i açın", "Windows, macOS ve Linux sürümleri vardır.");
-            step(page, "2", "Adresi ve parolayı yazın", "Ana ekrandaki mavi kartta yazarlar.");
-            step(page, "3", "Bilgisayarda isteği kabul edin", "Ekranı telefonunuzda açılır.");
-        } else {
-            page.addView(ui.label("Bilgisayarlarım", 18, ui.text, true), ui.wide(28));
-            computers(page, list);
-        }
+        page.addView(tabs(), ui.wide(18));
+        panel = phone ? new SharePanel(this, ui, page) : null;
+        if (!phone) connection(page);
+        else address = password = null;
 
         // Geniş ekranda (tablet, yatay) içerik ortalanır.
         FrameLayout center = new FrameLayout(this);
@@ -145,6 +175,50 @@ public final class MainActivity extends Activity {
         scroll.addView(center);
         setContentView(scroll);
         bars(scroll);
+    }
+
+    private View tabs() {
+        LinearLayout row = ui.row();
+        row.setBackground(ui.box(ui.dark ? 0xff191d26 : 0xffe6eaf2, 14, 0));
+        row.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+        for (int i = 0; i < 2; i++) {
+            boolean second = i == 1, on = second == phone;
+            LinearLayout t = ui.row();
+            t.setGravity(Gravity.CENTER);
+            t.setMinimumHeight(ui.dp(44));
+            int color = on ? ui.accentText : ui.muted;
+            t.addView(ui.icon(second ? Ui.PHONE : Ui.MONITOR, 19, color));
+            TextView name = ui.label(second ? "Bu telefon" : "Bağlan", 15, color, true);
+            name.setPadding(ui.dp(8), 0, 0, 0);
+            t.addView(name);
+            t.setBackground(ui.ripple(on ? ui.box(ui.dark ? 0xff2a303d : 0xffffffff, 11, 0) : null, 11));
+            t.setContentDescription(name.getText());
+            ui.button(t, () -> {
+                if (phone == second) return;
+                phone = second;
+                build();
+            });
+            t.setSelected(on);
+            row.addView(t, ui.rest());
+        }
+        return row;
+    }
+
+    private void connection(LinearLayout page) {
+        page.addView(ui.label("Bağlan", 24, ui.text, true), ui.wide(20));
+        page.addView(ui.label("Karşı bilgisayarda ya da telefonda görünen adresi ve parolayı yazın.", 15, ui.muted, false), ui.wide(8));
+        page.addView(form(), ui.wide(16));
+
+        List<Store.Computer> list = store.computers();
+        if (list.isEmpty()) {
+            page.addView(ui.label("Nasıl çalışır?", 18, ui.text, true), ui.wide(28));
+            step(page, "1", "Karşı tarafta Riva Desk'i açın", "Telefonsa oradaki Bu telefon sekmesinden paylaşımı başlatın.");
+            step(page, "2", "Adresi ve parolayı yazın", "Ana ekrandaki mavi kartta yazarlar.");
+            step(page, "3", "Karşı tarafta isteği kabul edin", "Ekranı telefonunuzda açılır.");
+        } else {
+            page.addView(ui.label("Cihazlarım", 18, ui.text, true), ui.wide(28));
+            computers(page, list);
+        }
     }
 
     /** Sistem çubuklarının rengi ve içeriğin altlarında kalmaması. */

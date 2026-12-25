@@ -43,7 +43,7 @@ fn matches(r: &Recent, query: &str) -> bool {
 
 impl App {
     pub(super) fn home(&mut self, ui: &mut egui::Ui) {
-        title(ui, "Uzak bilgisayara bağlan", "Karşı tarafın ekranındaki adresi ve parolayı yazın.");
+        title(ui, "Uzak cihaza bağlan", "Karşı bilgisayarın ya da telefonun ekranındaki adresi ve parolayı yazın.");
         self.missing_permissions(ui);
         card(ui, |ui| self.connect_form(ui));
         ui.add_space(8.0);
@@ -255,7 +255,7 @@ impl App {
     fn recents(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.set_min_height(38.0);
-            heading(ui, "Bilgisayarlarım");
+            heading(ui, "Cihazlarım");
             if self.cfg.history.len() > 3 {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     field(ui, &mut self.search, "Ad veya adres ara", false, 220.0);

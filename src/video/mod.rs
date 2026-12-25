@@ -92,10 +92,8 @@ fn to_rgba(src: [(&[u8], usize); 3], (x, y, w, h): Rect) -> Vec<u8> {
     out
 }
 
-#[cfg(not(target_os = "android"))]
 pub use encoder::Encoder;
 
-#[cfg(not(target_os = "android"))]
 mod encoder {
     use super::*;
 
@@ -211,7 +209,7 @@ mod encoder {
     }
 }
 
-#[cfg(all(test, not(target_os = "android")))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

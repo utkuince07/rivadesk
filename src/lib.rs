@@ -4,6 +4,9 @@ pub mod android;
 pub mod clip;
 pub mod crypto;
 pub mod files;
+pub mod frames;
+pub mod host;
+pub mod pace;
 pub mod p2p;
 pub mod proto;
 pub mod relay;
@@ -19,9 +22,7 @@ mod desktop {
     pub mod capture;
     pub mod config;
     pub mod gui;
-    pub mod host;
     pub mod input;
-    pub mod pace;
     #[cfg(windows)]
     pub mod dxgi;
     pub mod platform;

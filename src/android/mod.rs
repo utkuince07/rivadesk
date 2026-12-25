@@ -1,4 +1,6 @@
 //! Android uygulamasının çekirdeği. Java tarafındaki karşılığı: `com.rivadesk.app.Core`.
+pub mod share;
+
 use crate::clip;
 use crate::proto::{Button, InputMsg, Key, Mods, Power, Quality, ToHost};
 use crate::viewer::{Session, Status, Update};

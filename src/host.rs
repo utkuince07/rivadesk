@@ -1,11 +1,14 @@
 //! Kontrol edilen taraf: bağlantı kabulü, onay, ekran gönderimi, girdi uygulama.
-use crate::capture::{FrameEncoder, Geometry, ScreenSource, Shot};
+use crate::frames::{FrameEncoder, Geometry, ScreenSource, Shot};
 use crate::crypto::{handshake_host, HostHandshake, SecureReader, SecureWriter};
 use crate::files::{self, Incoming, Piece};
-use crate::input::InputSink;
 use crate::pace::Pacer;
 use crate::proto::*;
-use crate::{clip, p2p, relay, sound};
+use crate::{p2p, relay, sound};
+#[cfg(target_os = "android")]
+use crate::android::share as os;
+#[cfg(not(target_os = "android"))]
+use crate::platform::host as os;
 use iroh::Watcher;
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -15,6 +18,12 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
+
+pub trait InputSink {
+    fn apply(&mut self, msg: InputMsg, screen: Geometry) -> Result<()>;
+    /// Bağlantı koparsa basılı kalan her şeyi bırakır.
+    fn release_all(&mut self);
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(from = "OldPerms")]
@@ -164,18 +173,16 @@ impl Host {
             relay_addr: watch::channel(relay).0,
             direct_on: watch::channel(direct).0,
             direct_port: DIRECT_PORT,
-            download_dir: crate::files::download_dir(),
-            name: hostname::get()
-                .map(|h| h.to_string_lossy().into_owned())
-                .unwrap_or_else(|_| "bilgisayar".into()),
+            download_dir: os::download_dir(),
+            name: os::name(),
             on_change: Mutex::new(Box::new(|| {})),
             on_id: Mutex::new(Box::new(|_| {})),
             kick: Notify::new(),
             replace: Notify::new(),
-            screen: Box::new(crate::capture::open),
-            input: Box::new(crate::input::open),
-            sound: Box::new(|stop, out| sound::capture(stop, out)),
-            power: Box::new(crate::platform::power),
+            screen: Box::new(os::screen),
+            input: Box::new(os::input),
+            sound: Box::new(|stop, out| os::sound(stop, out)),
+            power: Box::new(os::power),
         }
     }
 
@@ -331,7 +338,7 @@ impl Host {
     }
 
     async fn relay_once(self: Arc<Self>, addr: &str) -> Result<()> {
-        let (token, id) = identity().context("ayarlar okunamadı")?;
+        let (token, id) = os::relay_identity().context("ayarlar okunamadı")?;
         let mut s = relay::dial(addr).await?;
         send(&mut s, &RelayReq::Register { token, id }).await?;
         let (mut r, mut w) = s.split();
@@ -371,7 +378,7 @@ impl Host {
 
     /// Riva Desk ağında kimlikle bulunur olur; hata ya da iptalde ağdan ayrılır.
     async fn p2p_once(self: Arc<Self>) -> Result<()> {
-        let me = crate::config::network_identity().await?;
+        let me = os::network_identity().await?;
         println!("kimlik: {}", format_id(me.id));
         self.serve_p2p(p2p::listen(&me).await?, me.id).await
     }
@@ -523,7 +530,7 @@ impl Host {
         }
         let rx = self.update(|s| {
             if s.active.is_some() || s.request.as_ref().is_some_and(|r| !r.reply.is_closed()) {
-                return Err("Bilgisayar şu anda başka bir oturumda");
+                return Err("Karşı taraf şu anda başka bir oturumda");
             }
             let active =
                 Active { name: name.into(), address: address.into(), since: Instant::now() };
@@ -570,7 +577,7 @@ impl Host {
         let (me, sh) = (self.clone(), shared.clone());
         std::thread::spawn(move || me.capture_thread(sh, info_tx, frame_tx, video));
         let monitors = info_rx.await.context("yakalama başlamadı")??;
-        let _awake = crate::platform::KeepAwake::new();
+        let _awake = os::KeepAwake::new();
         let resume = rand::random();
         self.update(|s| {
             s.resume = Some(Resume { token: resume, until: None });
@@ -589,7 +596,7 @@ impl Host {
         std::thread::spawn(move || me.input_thread(sh, input_rx, ctl));
 
         let (me, ctl) = (self.clone(), ctl_tx.clone());
-        let clip_tx = clip::spawn(move |t| {
+        let clip_tx = os::clipboard(move |t| {
             if me.state.lock().unwrap().perms.clipboard {
                 let _ = ctl.send(ToViewer::Clipboard(t));
             }
@@ -638,7 +645,7 @@ impl Host {
                     .await
                     .context("bağlantı yanıt vermiyor")??;
                 if matches!(msg, ToViewer::Rejected(_)) {
-                    bail!("bağlantı bu bilgisayardan kesildi");
+                    bail!("bağlantı bu taraftan kesildi");
                 }
             }
         };
@@ -654,7 +661,7 @@ impl Host {
                 };
                 match msg {
                     ToHost::Ping(t) if hello_level(t).is_some() => {
-                        let _ = ctl_tx.send(ToViewer::Features(Features { version: LEVEL, mac: mac() }));
+                        let _ = ctl_tx.send(ToViewer::Features(Features { version: LEVEL, mac: os::mac() }));
                         self.update(|s| s.talk = Some(ctl_tx.clone()));
                     }
                     ToHost::Limit(n) => shared.with(|s| s.limit = Some(n as u32)),
@@ -682,14 +689,14 @@ impl Host {
                         };
                         self.log(true, format!("Uzaktan {what} istendi"));
                         if let Err(e) = (self.power)(p) {
-                            let _ = ctl_tx.send(ToViewer::Notice(format!("Bilgisayar {what} yapamadı: {e:#}")));
+                            let _ = ctl_tx.send(ToViewer::Notice(format!("Uzaktan {what} yapılamadı: {e:#}")));
                         }
                     }
                     ToHost::Power(_) => deny("kilitleme ve kapatma"),
                     ToHost::List(path) if perms.browse => {
                         let ctl = ctl_tx.clone();
                         tokio::task::spawn_blocking(move || {
-                            let _ = ctl.send(ToViewer::Listing(files::list(&path, files::places)));
+                            let _ = ctl.send(ToViewer::Listing(files::list(&path, os::places)));
                         });
                     }
                     ToHost::List(path) => {
@@ -778,7 +785,7 @@ impl Host {
                 None => Ok(None),
             },
             _ => match file.take() {
-                Some(f) => f.finish().map(|p| Some(format!("Dosya kaydedildi: {}", p.display()))),
+                Some(f) => f.finish().map(|p| Some(os::saved(&p))),
                 None => Ok(None),
             },
         };
@@ -917,11 +924,6 @@ impl Host {
     }
 }
 
-fn identity() -> Result<([u8; 32], Option<u32>)> {
-    let c = crate::config::Config::load()?;
-    Ok((c.token, c.id))
-}
-
 /// Yakalanan ekranı kodlayıp gönderir; yakalama bu sırada bir sonraki kareyi hazırlar.
 fn encode_loop(shared: &StreamShared, video: bool, out: mpsc::Sender<ToViewer>) {
     let mut enc = FrameEncoder::new(Quality::Balanced, video);
@@ -1047,10 +1049,11 @@ impl Drop for StopTap {
     }
 }
 
-/// İnternete çıkan ağ kartının adresi.
-fn mac() -> Option<[u8; 6]> {
-    let m = netdev::get_default_interface().ok()?.mac_addr?.octets();
-    (m != [0; 6]).then_some(m)
+/// Karıştırılabilecek karakterler (0/o, 1/l/i) olmadan 8 karakterlik parola.
+pub fn random_password() -> String {
+    const ABC: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+    let mut rng = rand::thread_rng();
+    (0..8).map(|_| ABC[rand::Rng::gen_range(&mut rng, 0..ABC.len())] as char).collect()
 }
 
 struct StopOnDrop(Arc<StreamShared>);

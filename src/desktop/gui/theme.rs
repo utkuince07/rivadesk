@@ -55,6 +55,10 @@ pub mod icon {
     pub const STOP: char = '\u{e46e}';
     pub const BELL: char = '\u{e0ce}';
     pub const HOUSE: char = '\u{e2c2}';
+    pub const PHONE: char = '\u{e1e0}';
+    pub const BACK: char = '\u{e138}';
+    pub const CIRCLE: char = '\u{e18a}';
+    pub const SQUARE: char = '\u{e45e}';
     pub const WAKE: char = '\u{e2de}';
 }
 
@@ -495,6 +499,7 @@ pub fn os_icon(os: &str) -> char {
         "windows" => icon::WINDOWS,
         "linux" => icon::LINUX,
         "macos" => icon::APPLE,
+        "android" => icon::PHONE,
         _ => icon::MONITOR,
     }
 }

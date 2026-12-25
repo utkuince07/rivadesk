@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.os.Build;
+import android.provider.Settings;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.math.BigInteger;
@@ -36,6 +38,12 @@ final class Store {
         shots = new File(c.getFilesDir(), "onizleme");
     }
 
+    /** Karşı tarafta görünen ad. */
+    static String device(Context c) {
+        String n = Settings.Global.getString(c.getContentResolver(), Settings.Global.DEVICE_NAME);
+        return n == null || n.isEmpty() ? Build.MODEL : n;
+    }
+
     String relay() { return prefs.getString("relay", ""); }
     void relay(String v) { prefs.edit().putString("relay", v.trim()).apply(); }
     boolean previews() { return prefs.getBoolean("previews", true); }
@@ -56,6 +64,9 @@ final class Store {
     /** Bildirimi gösterilmiş son sürüm. */
     String seenUpdate() { return prefs.getString("seenUpdate", ""); }
     void seenUpdate(String v) { prefs.edit().putString("seenUpdate", v).apply(); }
+    /** Ses izni bir kez sorulur; istemeyen her paylaşımda yeniden görmez. */
+    boolean askedSound() { return prefs.getBoolean("askedSound", false); }
+    void askedSound(boolean v) { prefs.edit().putBoolean("askedSound", v).apply(); }
     boolean asked() { return prefs.getBoolean("asked", false); }
     void asked(boolean v) { prefs.edit().putBoolean("asked", v).apply(); }
 

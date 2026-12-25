@@ -27,6 +27,7 @@ import android.view.inputmethod.InputConnection;
  * Doğrudan kip: dokunulan yere tıklanır, tek parmak görüntüyü kaydırır.
  * İkisinde de: uzun basma ve iki parmakla dokunma sağ tık, iki parmak kaydırma, kıstırma yakınlaştırma,
  * dokunup hemen basılı sürükleme sol tuşla sürükleme.
+ * Karşısı telefonsa: parmak olduğu gibi oraya geçer, iki parmak yine buradaki görüntüyü yakınlaştırır.
  */
 final class RemoteView extends View {
     interface Keys {
@@ -37,6 +38,8 @@ final class RemoteView extends View {
     private static final float MAX_ZOOM = 8;
     long session;
     boolean direct;
+    /** Karşı taraf telefon mu? */
+    boolean phone;
     Keys keys;
     private Bitmap screen;
     private final Matrix matrix = new Matrix();
@@ -123,6 +126,7 @@ final class RemoteView extends View {
         // Büyütülmüş pikseller net, küçültülmüşler yumuşak görünsün.
         paint.setFilterBitmap(scale() < 3);
         canvas.drawBitmap(screen, matrix, paint);
+        if (phone) return;
         float[] p = {px, py};
         matrix.mapPoints(p);
         canvas.save();
@@ -149,7 +153,7 @@ final class RemoteView extends View {
 
     /** Tıklamadan önce iki uçtaki imleci aynı yere getirir. */
     private void aim() {
-        if (direct) pointerAt(downX, downY);
+        if (direct || phone) pointerAt(downX, downY);
         else pointer(px, py);
     }
 
@@ -183,6 +187,10 @@ final class RemoteView extends View {
     private long lastTap;
     private final Runnable longPress = () -> {
         if (mode != Mode.TAP) return;
+        if (phone) {
+            startDrag();
+            return;
+        }
         mode = Mode.DONE;
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         aim();
@@ -221,12 +229,13 @@ final class RemoteView extends View {
                 boolean again = e.getEventTime() - lastTap < 280
                         && Math.hypot(downX - lastTapX, downY - lastTapY) < 40 * density;
                 lastTap = 0;
-                if (again) {
+                if (again && !phone) {
                     // İkinci dokunuş basılı tutulursa sürükleme, bırakılırsa çift tıklama olur.
                     startDrag();
                 } else {
                     mode = Mode.TAP;
-                    handler.postDelayed(longPress, ViewConfiguration.getLongPressTimeout());
+                    // Telefonda basılı tutma da karşıya geçer; kısa bekleme ikinci parmağa süre tanır.
+                    handler.postDelayed(longPress, phone ? 90 : ViewConfiguration.getLongPressTimeout());
                 }
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
@@ -276,7 +285,8 @@ final class RemoteView extends View {
     private void oneFinger(float x, float y) {
         if (mode == Mode.TAP && Math.hypot(x - downX, y - downY) > slop) {
             handler.removeCallbacks(longPress);
-            mode = Mode.MOVE;
+            if (phone) startDrag();
+            else mode = Mode.MOVE;
         }
         float dx = x - lastX, dy = y - lastY;
         lastX = x;
@@ -284,7 +294,7 @@ final class RemoteView extends View {
         if (mode != Mode.MOVE && mode != Mode.DRAG) return;
         if (direct && mode == Mode.MOVE) {
             pan(dx, dy);
-        } else if (direct) {
+        } else if (direct || phone) {
             pointerAt(x, y);
         } else {
             // Yavaş harekette hassas, hızlıda ekranı bir uçtan öbürüne geçecek kadar hızlı.
@@ -316,6 +326,8 @@ final class RemoteView extends View {
             place();
             invalidate();
             span = s;
+        } else if (mode == Mode.SCROLL && phone && zoom > 1) {
+            pan(x - lastX, y - lastY);
         } else if (mode == Mode.SCROLL) {
             scrollRest += y - lastY;
             float notch = 28 * density;

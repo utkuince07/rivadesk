@@ -1,14 +1,9 @@
 //! Uzaktan gelen fare ve klavye olaylarının uygulanması.
 use crate::capture::Geometry;
+pub use crate::host::InputSink;
 use crate::proto::{Button, InputMsg, Key, Mods};
 use anyhow::{anyhow, Result};
 use enigo::{Axis, Coordinate, Direction, Enigo, Keyboard, Mouse, Settings};
-
-pub trait InputSink {
-    fn apply(&mut self, msg: InputMsg, screen: Geometry) -> Result<()>;
-    /// Bağlantı koparsa basılı kalan her şeyi bırakır.
-    fn release_all(&mut self);
-}
 
 /// Bu oturumda çalışan girdi yolu.
 pub fn open() -> Result<Box<dyn InputSink>> {

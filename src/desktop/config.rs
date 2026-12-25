@@ -1,8 +1,10 @@
 //! Kalıcı ayarlar.
+pub use crate::files::write_private;
+pub use crate::host::random_password;
 use crate::host::Perms;
 use crate::proto::Quality;
 use anyhow::{Context, Result};
-use rand::{Rng, RngCore};
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -199,45 +201,15 @@ impl Config {
     }
 }
 
-pub fn write_private(p: &std::path::Path, data: &[u8]) -> Result<()> {
-    if let Some(d) = p.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    // Önce geçici dosyaya yaz: yarım kalan yazma ayarları bozmasın.
-    let tmp = p.with_extension("tmp");
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    std::io::Write::write_all(&mut o.open(&tmp)?, data)?;
-    std::fs::rename(&tmp, p)?;
-    Ok(())
-}
-
-/// Riva Desk ağındaki kimlik. İlk çağrıda alınır; sonra kimlik hizmetine gerek kalmaz.
-/// Ayarlardan ayrı dosyadadır ki ayar yazan arayüzle çakışmasın.
+/// Riva Desk ağındaki kimlik. Ayarlardan ayrı dosyadadır ki ayar yazan arayüzle çakışmasın.
 pub async fn network_identity() -> Result<crate::p2p::Identity> {
-    let p = path()?.with_file_name("ag-kimligi.json");
-    if let Some(me) = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
-        return Ok(me);
-    }
-    // Belirteç özel aktarıcıya gönderilenle aynı olmamalı: o sunucu kimliği ele geçirebilirdi.
-    let me = crate::p2p::register(&rand::random()).await?;
-    write_private(&p, &serde_json::to_vec_pretty(&me)?)?;
-    Ok(me)
+    crate::p2p::identity(&path()?.with_file_name("ag-kimligi.json")).await
 }
 
 pub fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
-}
-
-/// Karıştırılabilecek karakterler (0/o, 1/l/i) olmadan 8 karakterlik parola.
-pub fn random_password() -> String {
-    const ABC: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
-    let mut rng = rand::thread_rng();
-    (0..8).map(|_| ABC[rng.gen_range(0..ABC.len())] as char).collect()
 }
 
 #[cfg(test)]

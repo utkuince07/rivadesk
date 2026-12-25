@@ -409,7 +409,12 @@ impl View {
             if info.monitors.len() > 1 {
                 self.monitor_menu(ui, info);
             }
-            self.keys_menu(ui, wide);
+            let phone = info.os == "android";
+            if phone {
+                self.phone_keys(ui);
+            } else {
+                self.keys_menu(ui, wide);
+            }
             if button(ui, Kind::Plain, Some(icon::FOLDER), label("Dosyalar"), None)
                 .on_hover_text("Dosya al ve gönder (pencereye de sürükleyebilirsiniz)")
                 .clicked()
@@ -426,9 +431,9 @@ impl View {
             }
             if self.greeted {
                 let (ico, tip) = if self.sound {
-                    (icon::SOUND, "Karşı bilgisayarın sesini kapat")
+                    (icon::SOUND, "Karşı tarafın sesini kapat")
                 } else {
-                    (icon::MUTE, "Karşı bilgisayarın sesini aç")
+                    (icon::MUTE, "Karşı tarafın sesini aç")
                 };
                 if icon_button(ui, ico, tip).clicked() {
                     self.sound ^= true;
@@ -554,7 +559,15 @@ impl View {
             if menu_item(ui, ico, name, false).clicked() {
                 self.original ^= true;
             }
-            if self.greeted {
+            if self.greeted && info.os == "android" {
+                ui.separator();
+                if menu_item(ui, icon::BELL, "Bildirimleri aç", false).clicked() {
+                    self.tap(Key::Meta, Mods { shift: true, ..Default::default() });
+                }
+                if menu_item(ui, icon::LOCK, "Karşı telefonu kilitle", false).clicked() {
+                    self.session.send(ToHost::Power(Power::Lock));
+                }
+            } else if self.greeted {
                 ui.separator();
                 for (ico, name, p) in [
                     (icon::LOCK, "Karşı bilgisayarı kilitle", Power::Lock),
@@ -632,6 +645,24 @@ impl View {
         }
     }
 
+    fn tap(&self, key: Key, mods: Mods) {
+        self.session.send(ToHost::Input(InputMsg::Tap { key, mods }));
+    }
+
+    /// Android'in alttaki üç düğmesi.
+    fn phone_keys(&mut self, ui: &mut egui::Ui) {
+        let none = Mods::default();
+        for (ico, tip, key, mods) in [
+            (icon::BACK, "Geri (sağ tık ya da Esc)", Key::Escape, none),
+            (icon::CIRCLE, "Ana ekran (orta tuş)", Key::Meta, none),
+            (icon::SQUARE, "Son uygulamalar", Key::Tab, Mods { alt: true, ..none }),
+        ] {
+            if icon_button(ui, ico, tip).clicked() {
+                self.tap(key, mods);
+            }
+        }
+    }
+
     fn keys_menu(&mut self, ui: &mut egui::Ui, wide: bool) {
         let b = menu_button(ui, icon::KEYBOARD, if wide { "Tuş gönder" } else { "" }, "Tuş gönder");
         egui::Popup::menu(&b).show(|ui| {
@@ -645,7 +676,7 @@ impl View {
                 ("F11", Key::F(11), none),
             ] {
                 if ui.button(name).clicked() {
-                    self.session.send(ToHost::Input(InputMsg::Tap { key, mods }));
+                    self.tap(key, mods);
                 }
             }
         });

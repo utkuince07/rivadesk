@@ -13,10 +13,8 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
-import android.provider.Settings;
 import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.Menu;
@@ -64,6 +62,8 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
     private TextView fileTitle;
     private String folder = "", parent;
     private boolean activeBefore;
+    /** Yalnızca karşısı bilgisayarken ya da telefonken görünen düğmeler. */
+    private View[] computerKeys, phoneKeys;
     private final TextView[] modKeys = new TextView[3];
     private boolean running, remembered;
     private ClipboardManager clipboard;
@@ -89,10 +89,8 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
         clean(outbox());
         clean(inbox());
 
-        String device = Settings.Global.getString(getContentResolver(), Settings.Global.DEVICE_NAME);
         Core.init(getApplicationContext());
-        session = Core.start(address, password, store.relay(), device == null || device.isEmpty() ? Build.MODEL : device,
-                inbox().getPath());
+        session = Core.start(address, password, store.relay(), Store.device(this), inbox().getPath());
         build();
         view.session = session;
         view.direct = store.direct();
@@ -173,8 +171,9 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
         row.setBackgroundColor(0xff191d26);
         row.setPadding(ui.dp(4), ui.dp(2), ui.dp(4), ui.dp(2));
         row.addView(ui.iconButton(Ui.KEYBOARD, "Klavye", ui.text, this::keyboard));
-        row.addView(ui.iconButton(Ui.COMMAND, "Özel tuşlar", ui.text, () ->
-                keyRow.setVisibility(keyRow.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)));
+        TextView special = ui.iconButton(Ui.COMMAND, "Özel tuşlar", ui.text, () ->
+                keyRow.setVisibility(keyRow.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        row.addView(special);
         modeButton = ui.iconButton(Ui.TAP, "", ui.text, () -> {
             view.direct = !view.direct;
             store.direct(view.direct);
@@ -183,6 +182,16 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
                     : "Dokunmatik yüzey: parmağınız imleci kaydırır");
         });
         row.addView(modeButton);
+        computerKeys = new View[] {special, modeButton};
+        phoneKeys = new View[] {
+            ui.iconButton(Ui.BACK, "Geri", ui.text, () -> Core.key(session, Core.ESC, 0)),
+            ui.iconButton(Ui.HOUSE, "Ana ekran", ui.text, () -> Core.key(session, Core.META, 0)),
+            ui.iconButton(Ui.RECENT, "Son uygulamalar", ui.text, () -> Core.key(session, Core.TAB, Core.ALT)),
+        };
+        for (View v : phoneKeys) {
+            v.setVisibility(View.GONE);
+            row.addView(v);
+        }
         info = Ui.oneLine(ui.label("", 13, ui.muted, false));
         info.setGravity(Gravity.CENTER);
         row.addView(info, ui.rest());
@@ -306,11 +315,16 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
         if (modern) {
             on(m.getMenu(), sound ? "Sesi kapat" : "Sesi aç", this::toggleSound);
             on(m.getMenu(), "Sohbet", this::openChat);
-            on(m.getMenu(), "Karşı bilgisayarın dosyaları", this::openFiles);
-            SubMenu s = m.getMenu().addSubMenu("Bilgisayarı kilitle veya kapat");
-            on(s, "Kilitle", () -> Core.power(session, Core.LOCK));
-            on(s, "Yeniden başlat", () -> askPower("yeniden başlatılsın", Core.RESTART));
-            on(s, "Kapat", () -> askPower("kapatılsın", Core.SHUT_DOWN));
+            on(m.getMenu(), files(), this::openFiles);
+            if (view.phone) {
+                on(m.getMenu(), "Bildirimleri aç", () -> Core.key(session, Core.META, Core.SHIFT));
+                on(m.getMenu(), "Karşı telefonu kilitle", () -> Core.power(session, Core.LOCK));
+            } else {
+                SubMenu s = m.getMenu().addSubMenu("Bilgisayarı kilitle veya kapat");
+                on(s, "Kilitle", () -> Core.power(session, Core.LOCK));
+                on(s, "Yeniden başlat", () -> askPower("yeniden başlatılsın", Core.RESTART));
+                on(s, "Kapat", () -> askPower("kapatılsın", Core.SHUT_DOWN));
+            }
         }
         on(m.getMenu(), "Dosya gönder", () -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
@@ -460,6 +474,10 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
 
     // ---- Karşı bilgisayarın dosyaları ----
 
+    private String files() {
+        return view.phone ? "Karşı telefonun dosyaları" : "Karşı bilgisayarın dosyaları";
+    }
+
     private void openFiles() {
         LinearLayout col = ui.column();
         LinearLayout head = ui.row();
@@ -474,7 +492,7 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(fileRows);
         col.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        sheet("Karşı bilgisayarın dosyaları", col, () -> fileRows = null);
+        sheet(files(), col, () -> fileRows = null);
         Core.list(session, folder);
     }
 
@@ -524,43 +542,20 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
         return new File(getCacheDir(), "gelen");
     }
 
-    /** İnen dosyayı İndirilenler > Riva Desk klasörüne taşır; alt klasörler korunur. */
-    private void keep(File f) {
-        new Thread(() -> {
-            String sub = inbox().toPath().relativize(f.toPath().getParent()).toString();
-            String text;
-            try {
-                if (Build.VERSION.SDK_INT >= 29) {
-                    ContentValues v = new ContentValues();
-                    v.put(MediaStore.Downloads.DISPLAY_NAME, f.getName());
-                    v.put(MediaStore.Downloads.RELATIVE_PATH, "Download/Riva Desk/" + sub);
-                    Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-                    try (OutputStream out = u == null ? null : getContentResolver().openOutputStream(u)) {
-                        if (out == null) throw new IOException("yazılamadı");
-                        Files.copy(f.toPath(), out);
-                    }
-                    text = f.getName() + " İndirilenler > Riva Desk klasörüne kaydedildi";
-                } else {
-                    File dir = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), sub);
-                    dir.mkdirs();
-                    File to = new File(dir, f.getName());
-                    Files.copy(f.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    text = "Kaydedildi: " + to;
-                }
-            } catch (IOException | RuntimeException e) {
-                text = f.getName() + " kaydedilemedi: " + e.getMessage();
-            }
-            f.delete();
-            String t = text;
-            runOnUiThread(() -> toast(t));
-        }).start();
-    }
-
     private AlertDialog.Builder dialog() {
         return new AlertDialog.Builder(this, R.style.DialogDark);
     }
 
     private void help() {
+        if (view.phone) {
+            dialog().setTitle("Dokunma hareketleri").setMessage(
+                    "Parmağınız karşı telefona olduğu gibi geçer: dokunun, basılı tutun, kaydırın.\n\n"
+                    + "Yakınlaştırma: iki parmakla kıstırın\n"
+                    + "Geri, ana ekran ve son uygulamalar alttaki düğmelerdedir.\n\n"
+                    + "Dokunmalar geçmiyorsa karşı telefonda Riva Desk > Bu telefon > Uzaktan dokunma kapalıdır.")
+                    .setPositiveButton("Tamam", null).show();
+            return;
+        }
         dialog().setTitle("Dokunma hareketleri").setMessage(
                 "Tıklama: bir kez dokunun\n"
                 + "Sağ tık: uzun basın veya iki parmakla dokunun\n"
@@ -621,6 +616,9 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
             monitors = m == null ? 1 : m.length();
             if (!remembered) {
                 remembered = true;
+                view.phone = s.optString("os").equals("android");
+                for (View v : computerKeys) v.setVisibility(view.phone ? View.GONE : View.VISIBLE);
+                for (View v : phoneKeys) v.setVisibility(view.phone ? View.VISIBLE : View.GONE);
                 boolean first = store.computers().isEmpty();
                 store.remember(address, name, s.optString("os"));
                 if (first) help();
@@ -647,7 +645,7 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
         }
         if (!s.isNull("listing")) showFiles(s.getJSONObject("listing"));
         JSONArray saved = s.getJSONArray("saved");
-        for (int i = 0; i < saved.length(); i++) keep(new File(saved.getString(i)));
+        for (int i = 0; i < saved.length(); i++) Keeper.keep(this, inbox(), new File(saved.getString(i)), t -> runOnUiThread(() -> toast(t)));
         JSONArray notes = s.getJSONArray("notices");
         for (int i = 0; i < notes.length(); i++) toast(notes.getString(i));
         if (!s.isNull("clipboard")) {

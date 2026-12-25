@@ -107,6 +107,17 @@ pub async fn register(token: &[u8; 32]) -> Result<Identity> {
     ask(|h, url| h.post(url).header("Content-Type", "application/json").body(body.clone())).await
 }
 
+/// `file` içindeki kimlik; yoksa alınıp oraya yazılır, sonra kimlik hizmetine gerek kalmaz.
+pub async fn identity(file: &std::path::Path) -> Result<Identity> {
+    if let Some(me) = std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+        return Ok(me);
+    }
+    // Belirteç özel aktarıcıya gönderilenle aynı olmamalı: o sunucu kimliği ele geçirebilirdi.
+    let me = register(&rand::random()).await?;
+    crate::files::write_private(file, &serde_json::to_vec_pretty(&me)?)?;
+    Ok(me)
+}
+
 async fn lookup(id: u32) -> Result<PublicKey> {
     #[derive(Deserialize)]
     struct Found {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="control_name">Riva Desk uzaktan dokunma</string>
+    <string name="control_summary">Kabul ettiğiniz kişinin bu telefonu kontrol etmesini sağlar</string>
+    <string name="control_about">Paylaşımı başlattığınızda ve bağlantıyı kabul ettiğinizde, karşıdaki bilgisayarın fare ve klavyesi bu telefonda dokunma ve yazı olarak uygulanır.\n\nBağlı kimse yokken hiçbir şey yapmaz. İstediğiniz an kapatabilirsiniz; kapalıyken ekranınız yalnızca izlenebilir.</string>
+</resources>
