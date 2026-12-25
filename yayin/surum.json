@@ -2,26 +2,35 @@
  "dosyalar": {
   "windows": {
    "yol": "indir/RivaDesk-Windows.zip",
-   "boyut": 12282262,
-   "sha256": "5286ce7d12f6dd70c110ed2bd0f220fd0bcfb412c58e9b1c94eb3440dd7b157c"
+   "boyut": 12344807,
+   "sha256": "ec2f5df3c3248ede024647fef043cd3df3fb2299ad318949236c6fd3c687025e"
   },
   "macos": {
    "yol": "indir/RivaDesk-macOS.zip",
-   "boyut": 22502047,
-   "sha256": "807357ed0ea04a86eb8e5b71906c3c3babe1a960cde1aa0368d41f945208d00c"
+   "boyut": 22587640,
+   "sha256": "b8d3b5b1385a9df15cb10074ef1dec9c25126f41f70a805a4eaef81babf9a69d"
   },
   "android": {
    "yol": "indir/RivaDesk.apk",
-   "boyut": 33093082,
-   "sha256": "88a2b0d8eaee4707de2808f6b7f0d522dcaeb7601bdb953e47d84bab3ec66bf6"
+   "boyut": 33523162,
+   "sha256": "ac251908a8f262995ccdccba3e068d99569c6ef140a41ba27a92d69638faad57"
   },
   "linux": {
    "yol": "indir/RivaDesk-Linux.AppImage",
-   "boyut": 16341496,
-   "sha256": "d93b47c3d9eb91465d9adb72c5680bd16d9e156bbeaef35a073189d4c6bdccbe"
+   "boyut": 16390648,
+   "sha256": "ad7a68df0818142c291bf60975547d133199b8a0b191f2091ff13de391616516"
   }
  },
  "surumler": [
+  {
+   "surum": "0.9.1",
+   "tarih": "2026-12-25",
+   "notlar": [
+    "Daha akıcı görüntü: ekran daha hızlı sıkıştırılıp açılır, kare hızı 60'a yaklaşır. Kazanç için iki tarafı da güncelleyin",
+    "Yavaş telefon ya da bilgisayardan izlerken görüntü kalitesi artık boşuna düşmez",
+    "Windows: paylaşan bilgisayarda Riva Desk penceresi arkadayken sistemin programı yavaşlatması önlenir"
+   ]
+  },
   {
    "surum": "0.9.0",
    "tarih": "2026-12-25",
