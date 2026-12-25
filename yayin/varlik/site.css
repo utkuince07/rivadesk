@@ -70,6 +70,9 @@ header nav{position:relative;display:flex;gap:2px}header nav a{position:relative
 .get section{display:flex;flex-direction:column;padding:28px 24px 24px;border-radius:6px;background:var(--card)}.get .ph{font-size:44px;color:var(--acc);margin-bottom:18px}.get p{margin:6px 0 24px;color:var(--mut);font-size:16px}.get div{display:grid;gap:8px;margin-top:auto}.get .btn{justify-content:space-between;padding:0 16px}.get .btn span{font-weight:400;font-size:15px}
 .get .me{outline:3px solid var(--acc)}
 
+.yeni{margin-top:44px;list-style:none;padding:0}.yeni>li{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px 48px;padding:26px 0;border-top:1px solid var(--line)}.yeni b{display:block;font:700 28px/1.2 Baslik,sans-serif;color:var(--acc)}.yeni time{color:var(--mut);font-size:16px}.yeni ul{display:grid;gap:10px;margin:0;list-style:disc;padding-left:20px;max-width:68ch;color:var(--mut)}.yeni ::marker{color:var(--coral)}
+@media (max-width:760px){.yeni>li{grid-template-columns:minmax(0,1fr)}}
+
 .faq{display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr);gap:32px 80px}
 details{border-top:1px solid var(--line)}details:last-child{border-bottom:1px solid var(--line)}summary{display:flex;gap:20px;padding:20px 0;font:700 19px/1.4 Baslik,sans-serif;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:"";flex:none;width:18px;height:18px;margin:5px 4px 0 auto;background:linear-gradient(var(--acc) 0 0) 50%/100% 2px no-repeat,linear-gradient(var(--acc) 0 0) 50%/2px 100% no-repeat;transition:transform .3s var(--ease)}details[open]:not(.kap) summary:after{transform:rotate(45deg)}summary:hover{color:var(--acc)}
 .ans{display:grid}.ans>div{overflow:hidden}
@@ -165,7 +168,7 @@ h1 .w>span{animation:wrise .9s var(--sus) both;animation-delay:calc(var(--i)*55m
 .band .get section{animation:pop linear both;animation-timeline:view();animation-range:entry 10% entry 60%}
 h2:after{animation:hbar linear both;animation-timeline:view();animation-range:entry 30% entry 90%}
 :is(.nums,.fe,.get)>:nth-child(2){animation-range:entry 6% entry 62%!important}:is(.nums,.fe,.get)>:nth-child(3){animation-range:entry 12% entry 70%!important}:is(.nums,.get)>:nth-child(4){animation-range:entry 18% entry 78%!important}}}
-[data-theme=dark] .row:last-child .pic{background:#2c3b66}
+[data-theme=dark] .row:nth-child(3) .pic{background:#2c3b66}
 @media (max-width:760px){header nav{left:-16px;right:-16px}.hov,.ind{display:none}header .in{gap:8px}.tema{border:0}}
 @media (max-width:370px){header .logo{font-size:0}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,:before,:after{animation:none!important;transition:none!important}.tilt:hover,.btn:hover{transform:none!important}.rip{display:none}}

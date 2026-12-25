@@ -6,6 +6,7 @@ Yeni sürümde notları `site/surumler.json` başına ekleyip bu betiği yeniden
 kurulu uygulamalar güncellemeyi yayımlanan `surum.json` dosyasından öğrenir.
 """
 import hashlib
+import html
 import json
 import pathlib
 import re
@@ -40,15 +41,29 @@ for key, name in FILES.items():
 # Uygulamaların güncelleme denetimi bunu okur (src/update.rs).
 (OUT / "surum.json").write_text(json.dumps({"dosyalar": packages, "surumler": NEWS}, ensure_ascii=False, indent=1))
 values["OZET"] = "".join(rows)
+AYLAR = "Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık".split()
+
+
+def tarih(t):
+    y, a, g = t.split("-")
+    return f"{int(g)} {AYLAR[int(a) - 1]} {y}"
+
+
+# Ana sayfada son üç sürüm; daha eskisi uygulamanın kendi listesinde durur.
+values["YENI"] = "".join(
+    f'<li><div><b>{n["surum"]}</b><time datetime="{n["tarih"]}">{tarih(n["tarih"])}</time></div><ul>'
+    + "".join(f"<li>{html.escape(x)}</li>" for x in n["notlar"]) + "</ul></li>"
+    for n in NEWS[:3]
+)
 values["WIN-SAYI"] = values["WIN-MB"].removesuffix(" MB")
 
 for page in ("index.html", "yardim.html"):
-    html = (ROOT / "site" / page).read_text()
+    page_html = (ROOT / "site" / page).read_text()
     for part, name in (("@UST@", "ust"), ("@ALT@", "alt")):
-        html = html.replace(part, (ROOT / f"site/parca/{name}.html").read_text())
+        page_html = page_html.replace(part, (ROOT / f"site/parca/{name}.html").read_text())
     values["ANA"] = "" if page == "index.html" else "index.html"
-    html = re.sub(r"@([A-Z][A-Z-]*)@", lambda m: values[m[1]], html)
-    (OUT / page).write_text(html)
+    page_html = re.sub(r"@([A-Z][A-Z-]*)@", lambda m: values[m[1]], page_html)
+    (OUT / page).write_text(page_html)
 kur = (ROOT / "site/kur.sh").read_text()
 for key, arch in (("@OZET-X86@", "x86_64"), ("@OZET-ARM@", "aarch64")):
     name = f"rivadesk-aktarici-{arch}"
