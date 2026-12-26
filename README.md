@@ -45,6 +45,7 @@ Kendi bilgisayarınıza sabit parola koyarsanız, başında kimse yokken de bağ
 |---|---|
 | **Çözünürlük** | 480p, 720p, 1080p, 1440p ya da özgün |
 | **Akıcı görüntü** | Saniyede 60 kareye kadar VP9 video; hız hattınıza göre ayarlanır, ekran durunca görüntü keskinleşir |
+| **Az pil** | Duran ekran yeniden kopyalanmaz ve gönderilmez; istenirse kare hızı 30 ile sınırlanır, Android'de pil tasarrufu açıkken bu kendiliğinden olur |
 | **Dosyalar** | Karşı bilgisayarın klasörlerinde gezinme, iki yönlü dosya ve klasör aktarımı |
 | **Ses** | Windows ve Linux bilgisayarda çalan sesi duyma |
 | **Sohbet ve kayıt** | Oturum içinde yazışma; bilgisayarda oturumu WebM videoya kaydetme |

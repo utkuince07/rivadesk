@@ -7,10 +7,12 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
@@ -52,7 +54,7 @@ public final class Share extends Service {
     private static final String CHANNEL = "paylasim", CALLS = "istek";
     private static final int SHARING = 2, CALL = 3, CHAT = 4;
     /** Bundan büyük ekranlar küçültülerek yakalanır: telefon da hat da yorulmasın. */
-    private static final int MAX_SHORT = 1080;
+    private static final int MAX_SHORT = 1080, SAVING_SHORT = 720;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private HandlerThread frames;
@@ -61,7 +63,11 @@ public final class Share extends Service {
     private VirtualDisplay display;
     private ImageReader reader;
     private int width, height;
-    private boolean watched;
+    private volatile boolean watched;
+    /** Karşı tarafın istediği en büyük kısa kenar; 0: sınırsız. */
+    private int wanted;
+    /** Telefonun pil tasarrufu açık: görüntü daha küçük ve yarı hızda gider. */
+    private volatile boolean saving;
     private volatile boolean on;
     private Tap tap;
     private PowerManager.WakeLock awake, bright;
@@ -132,6 +138,7 @@ public final class Share extends Service {
             frames = new HandlerThread("ekran");
             frames.start();
             frameHandler = new Handler(frames.getLooper());
+            saving = getSystemService(PowerManager.class).isPowerSaveMode();
             measure();
             display = projection.createVirtualDisplay("Riva Desk", width, height, getResources().getDisplayMetrics().densityDpi,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, null, null, null);
@@ -142,7 +149,9 @@ public final class Share extends Service {
         getSystemService(DisplayManager.class).registerDisplayListener(turns, main);
         PowerManager pm = getSystemService(PowerManager.class);
         awake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "rivadesk:paylasim");
-        awake.acquire();
+        awake.setReferenceCounted(false);
+        rest();
+        registerReceiver(saver, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
         bright = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "rivadesk:oturum");
 
         on = true;
@@ -152,8 +161,25 @@ public final class Share extends Service {
         File to = open ? new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Riva Desk")
                 : inbox();
         Core.hostStart(getFilesDir().getPath(), to.getPath(), Store.device(this), new Store(this).relay(), open);
-        new Thread(this::run, "paylasim").start();
+        Thread before = runner;
+        runner = new Thread(() -> run(before), "paylasim");
+        runner.start();
     }
+
+    /** Pil tasarrufunda, bağlı kimse yokken telefonun uyumasına izin verilir. */
+    private void rest() {
+        if (saving && !busy) awake.release();
+        else awake.acquire();
+    }
+
+    private final BroadcastReceiver saver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            saving = getSystemService(PowerManager.class).isPowerSaveMode();
+            rest();
+            look.run();
+        }
+    };
 
     private void fail(RuntimeException e) {
         android.util.Log.w("rivadesk", "paylaşım başlatılamadı", e);
@@ -174,6 +200,7 @@ public final class Share extends Service {
         if (Control.live != null) Control.live.lift();
         if (awake != null) {
             getSystemService(DisplayManager.class).unregisterDisplayListener(turns);
+            unregisterReceiver(saver);
             awake.release();
             if (bright.isHeld()) bright.release();
         }
@@ -230,7 +257,9 @@ public final class Share extends Service {
     private boolean measure() {
         DisplayMetrics m = new DisplayMetrics();
         getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(m);
-        float scale = Math.min(1, MAX_SHORT / (float) Math.min(m.widthPixels, m.heightPixels));
+        int most = saving ? SAVING_SHORT : MAX_SHORT;
+        if (wanted > 0) most = Math.min(most, wanted);
+        float scale = Math.min(1, most / (float) Math.min(m.widthPixels, m.heightPixels));
         int w = Math.round(m.widthPixels * scale / 2) * 2, h = Math.round(m.heightPixels * scale / 2) * 2;
         boolean changed = w != width || h != height;
         width = w;
@@ -247,6 +276,8 @@ public final class Share extends Service {
         frameHandler.post(() -> {
             if (reader != null) reader.close();
             reader = null;
+            late = false;
+            tries = 0;
             if (!show || !on) return;
             ImageReader r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
             r.setOnImageAvailableListener(this::frame, frameHandler);
@@ -260,23 +291,33 @@ public final class Share extends Service {
     }
 
     private long last;
+    /** Bekletilen bir kare var. */
+    private boolean late;
+    /** Kodlayıcının önceki kareyi almasının kaç kez beklendiği. */
+    private int tries;
 
     private void frame(ImageReader r) {
-        if (r != reader) return;
+        if (r != reader || late) return;
         // 120 Hz ekranda da en çok 60 kare; son kare hiçbir zaman atlanmaz.
-        long wait = last + 14 - SystemClock.uptimeMillis();
+        long wait = last + (saving ? 33 : 14) - SystemClock.uptimeMillis();
+        // Kodlayıcı önceki kareyi almadıysa bu kare de az sonra eskiyecek: kopyalama, bekle.
+        if (wait <= 0 && !Core.hostReady()) wait = 8L << Math.min(tries++, 4);
         if (wait > 0) {
-            frameHandler.postDelayed(() -> copy(r), wait);
+            late = true;
+            frameHandler.postDelayed(() -> {
+                late = false;
+                frame(r);
+            }, wait);
             return;
         }
         copy(r);
     }
 
     private void copy(ImageReader r) {
-        if (r != reader) return;
         try (Image i = r.acquireLatestImage()) {
             if (i == null) return;
             last = SystemClock.uptimeMillis();
+            tries = 0;
             Image.Plane p = i.getPlanes()[0];
             Core.hostFrame(p.getBuffer(), i.getWidth(), i.getHeight(), p.getRowStride());
         } catch (IllegalStateException e) {
@@ -286,9 +327,20 @@ public final class Share extends Service {
 
     // ---- Çekirdekten gelen işler ----
 
-    private void run() {
+    /** İşleri alan son iş parçacığı. */
+    private static Thread runner;
+
+    private void run(Thread before) {
+        // Önceki paylaşımınki hâlâ bekliyorsa yeni işleri o almasın.
+        try {
+            if (before != null) before.join();
+        } catch (InterruptedException e) {
+            return;
+        }
+        main.post(this::changed);
         while (on) {
-            String job = Core.hostNext(1000);
+            // Dönme haberi kaçmışsa diye yalnızca izleyen varken bakılır; boşta telefon uyandırılmaz.
+            String job = Core.hostNext(watched ? 1000 : 600_000);
             if (!on) break;
             if (job == null) {
                 main.post(look);
@@ -297,9 +349,17 @@ public final class Share extends Service {
             String arg = job.substring(1);
             switch (job.charAt(0)) {
                 case '!': main.post(this::changed); break;
-                case 'v': main.post(() -> {
+                case 'v':
                     watched = arg.equals("1");
-                    attach();
+                    main.post(() -> {
+                        wanted = 0;
+                        measure();
+                        attach();
+                    });
+                    break;
+                case 'n': main.post(() -> {
+                    wanted = Integer.parseInt(arg);
+                    look.run();
                 }); break;
                 case 'a': main.post(() -> sound(arg.equals("1"))); break;
                 case 'c': main.post(() -> {
@@ -351,6 +411,7 @@ public final class Share extends Service {
             nm.cancel(CHAT);
         }
         busy = now;
+        rest();
         org.json.JSONArray chat = s.optJSONArray("chat");
         int n = chat == null ? 0 : chat.length();
         if (n > chatSeen && !chat.optJSONArray(n - 1).optBoolean(0) && !MainActivity.visible)

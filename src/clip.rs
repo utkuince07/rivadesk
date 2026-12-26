@@ -21,6 +21,8 @@ pub fn spawn(on_change: impl Fn(String) + Send + 'static) -> Sender<String> {
                 return;
             }
         };
+        let mut stamp = Stamp::new();
+        let mut seen = stamp.read();
         let mut last = cb.get_text().unwrap_or_default();
         loop {
             match rx.recv_timeout(Duration::from_millis(400)) {
@@ -30,6 +32,12 @@ pub fn spawn(on_change: impl Fn(String) + Send + 'static) -> Sender<String> {
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {
+                    // Pano değişmediyse içeriği (büyük olabilir) yeniden okunmaz.
+                    let now = stamp.read();
+                    if now.is_some() && now == seen {
+                        continue;
+                    }
+                    seen = now;
                     if let Ok(t) = cb.get_text() {
                         if t != last {
                             last = t.clone();
@@ -44,6 +52,49 @@ pub fn spawn(on_change: impl Fn(String) + Send + 'static) -> Sender<String> {
         }
     });
     tx
+}
+
+/// Panonun değişip değişmediğini içeriğini okumadan söyler; söyleyemiyorsa `None`.
+#[cfg(windows)]
+struct Stamp;
+#[cfg(windows)]
+impl Stamp {
+    fn new() -> Self {
+        Self
+    }
+    fn read(&mut self) -> Option<u64> {
+        // GÜVENLİK: parametresizdir. 0: panoya erişim yok.
+        let n = unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() };
+        (n != 0).then_some(n as u64)
+    }
+}
+
+#[cfg(target_os = "macos")]
+struct Stamp;
+#[cfg(target_os = "macos")]
+impl Stamp {
+    fn new() -> Self {
+        Self
+    }
+    fn read(&mut self) -> Option<u64> {
+        Some(objc2_app_kit::NSPasteboard::generalPasteboard().changeCount() as u64)
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct Stamp(Option<crate::x11::Copies>);
+#[cfg(target_os = "linux")]
+impl Stamp {
+    fn new() -> Self {
+        Self(if crate::wayland::active() { None } else { crate::x11::Copies::new().ok() })
+    }
+    fn read(&mut self) -> Option<u64> {
+        let n = self.0.as_mut()?.count();
+        if n.is_none() {
+            self.0 = None;
+        }
+        n
+    }
 }
 
 /// Android panosuna yalnızca Java tarafı erişebilir. Uzaktan gelen metin `incoming`

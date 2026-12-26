@@ -33,6 +33,10 @@ mod imp {
     const CONTINUOUS: u32 = 0x8000_0000;
     const SYSTEM_AND_DISPLAY: u32 = 0x3;
 
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    /// Süren oturumlar.
+    static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+
     /// Ayar iş parçacığına bağlıdır; bu yüzden kendi iş parçacığında tutulur.
     pub struct Guard(#[allow(dead_code)] std::sync::mpsc::Sender<()>);
     impl Guard {
@@ -40,11 +44,17 @@ mod imp {
             let (tx, rx) = std::sync::mpsc::channel::<()>();
             let (ok_tx, ok) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
+                if ACTIVE.fetch_add(1, SeqCst) == 0 {
+                    crate::dxgi::full_speed(true);
+                }
                 // GÜVENLİK: yalnızca bayrak alan Win32 çağrıları.
                 let r = unsafe { SetThreadExecutionState(CONTINUOUS | SYSTEM_AND_DISPLAY) };
                 let _ = ok_tx.send(r != 0);
                 let _ = rx.recv();
                 unsafe { SetThreadExecutionState(CONTINUOUS) };
+                if ACTIVE.fetch_sub(1, SeqCst) == 1 {
+                    crate::dxgi::full_speed(false);
+                }
             });
             ok.recv().unwrap_or(false).then_some(Self(tx))
         }

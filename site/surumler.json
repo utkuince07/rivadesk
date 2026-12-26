@@ -1,5 +1,15 @@
 [
  {
+  "surum": "0.9.2",
+  "tarih": "2026-12-26",
+  "notlar": [
+   "Daha az pil ve işlemci: ekran dururken program neredeyse hiç çalışmaz, bir şey değişince hemen uyanır. Kazanç için iki tarafı da güncelleyin",
+   "Yeni \"Kare hızı\" seçimi: 60 (en akıcı) ya da 30 (az pil harcar)",
+   "Android: telefonun pil tasarrufu açıkken görüntü kendiliğinden daha az pil harcayan ayara geçer",
+   "Android: ilk kurulumda görüntü 1080p ile sınırlı başlar, menüden \"Özgün\" seçilebilir"
+  ]
+ },
+ {
   "surum": "0.9.1",
   "tarih": "2026-12-25",
   "notlar": [

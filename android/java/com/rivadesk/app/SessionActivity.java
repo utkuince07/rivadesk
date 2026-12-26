@@ -2,17 +2,21 @@ package com.rivadesk.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.view.Choreographer;
@@ -37,6 +41,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -66,6 +71,12 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
     private View[] computerKeys, phoneKeys;
     private final TextView[] modKeys = new TextView[3];
     private boolean running, remembered;
+    /** Kare isteği verildi; ekran arkadayken gelen istek dönünce karşılanır. */
+    private boolean asked, owed;
+    /** Bir önceki karenin çizildiğini bekçiye bildirir. */
+    private final Semaphore drawn = new Semaphore(1);
+    private Thread watcher;
+    private int sentRate;
     private ClipboardManager clipboard;
     private long clipSeen;
     private String clipReceived = "";
@@ -91,10 +102,13 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
 
         Core.init(getApplicationContext());
         session = Core.start(address, password, store.relay(), Store.device(this), inbox().getPath());
+        watcher = new Thread(this::watch, "bekci");
         build();
         view.session = session;
         view.direct = store.direct();
         showMode();
+        watcher.start();
+        registerReceiver(saver, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
     }
 
     // ---- Görünüm ----
@@ -296,6 +310,16 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
                 });
             }
         }
+        if (modern) {
+            SubMenu r = m.getMenu().addSubMenu("Kare hızı");
+            int[] rates = {0, 30};
+            for (int n : rates) {
+                choice(r, n == 0 ? "60 (en akıcı)" : "30 (az pil harcar)", store.rate() == n, () -> {
+                    store.rate(n);
+                    sendRate();
+                });
+            }
+        }
         SubMenu q = m.getMenu().addSubMenu("Sıkıştırma");
         String[] names = {"Hızlı (yavaş bağlantı)", "Dengeli", "En iyi görüntü"};
         for (int i = 0; i < 3; i++) {
@@ -397,14 +421,18 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
                     .setBufferSizeInBytes(Math.max(min, rate / 5 * 4)).build();
             try {
                 short[] pcm = new short[rate / 25 * 2];
-                t.play();
+                boolean playing = false;
                 while (on) {
                     int n = Core.pcm(session, pcm);
-                    if (n > 0) t.write(pcm, 0, n);
-                    else sleep(8);
+                    if (n > 0) {
+                        if (!playing) t.play();
+                        t.write(pcm, 0, n);
+                    } else if (playing) {
+                        // Sessizlikte ses donanımı da uyusun.
+                        t.pause();
+                    }
+                    playing = n > 0;
                 }
-            } catch (InterruptedException e) {
-                interrupt();
             } finally {
                 t.release();
             }
@@ -583,9 +611,28 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
 
     // ---- Oturum ----
 
+    /** Yeni kare ya da durum gelince ekran yenilemesi ister: gelmezken telefon hiç uyanmaz. */
+    private void watch() {
+        try {
+            while (true) {
+                drawn.acquire();
+                if (!Core.await(session)) return;
+                runOnUiThread(this::ask);
+            }
+        } catch (InterruptedException e) {
+            // Oturum bitti.
+        }
+    }
+
+    private void ask() {
+        if (running) Choreographer.getInstance().postFrameCallback(this);
+        owed = !running;
+        asked = running;
+    }
+
     @Override
     public void doFrame(long t) {
-        if (!running) return;
+        asked = false;
         String json = Core.poll(session);
         if (json != null) {
             try {
@@ -593,9 +640,23 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
             } catch (JSONException e) {
                 throw new IllegalStateException(e);
             }
-            view.frame();
         }
-        if (!isFinishing()) Choreographer.getInstance().postFrameCallback(this);
+        view.frame();
+        drawn.release();
+    }
+
+    private final BroadcastReceiver saver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            if (modern) sendRate();
+        }
+    };
+
+    /** Telefonun pil tasarrufu açıkken seçim ne olursa olsun yarı hızda. */
+    private void sendRate() {
+        int n = getSystemService(PowerManager.class).isPowerSaveMode() ? 30 : store.rate();
+        if (n != sentRate) Core.rate(session, n);
+        sentRate = n;
     }
 
     private void update(JSONObject s) throws JSONException {
@@ -635,6 +696,8 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
         modern = s.getBoolean("modern");
         if (modern && !was) {
             if (store.limit() != 0) Core.limit(session, store.limit());
+            sentRate = 0;
+            sendRate();
             if (sound) Core.sound(session, true);
         }
         chat = s.getJSONArray("chat");
@@ -751,7 +814,7 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
     protected void onStart() {
         super.onStart();
         running = session != 0;
-        if (running) Choreographer.getInstance().postFrameCallback(this);
+        if (running && owed) ask();
     }
 
     @Override
@@ -760,6 +823,8 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
         if (session == 0) return;
         running = false;
         Choreographer.getInstance().removeFrameCallback(this);
+        owed |= asked;
+        asked = false;
         view.release();
         if (!isFinishing()) keepPreview();
     }
@@ -780,7 +845,9 @@ public final class SessionActivity extends Activity implements Choreographer.Fra
         super.onDestroy();
         if (session == 0) return;
         stopSound();
+        unregisterReceiver(saver);
         Core.stop(session);
+        watcher.interrupt();
         clean(outbox());
     }
 }

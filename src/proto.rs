@@ -130,17 +130,22 @@ pub enum ToHost {
     // ---- Sürüm 5 ----
     /// Bu kare ve öncekiler vardı; `Ack` ise çizildiğini bildirir.
     Got(u64),
+    // ---- Sürüm 6 ----
+    /// Saniyede en çok bu kadar kare; 0: sınırsız. İzleyen pilini korumak isteyebilir.
+    Rate(u8),
 }
 
 impl ToHost {
-    /// Yalnızca `Features` gönderen karşı tarafın anladığı mesajlar.
-    pub fn modern(&self) -> bool {
+    /// Mesajı anlayan en eski sürüm; `Features` göndermeyen karşı taraf 0 sayılır.
+    pub fn level(&self) -> u32 {
         use ToHost::*;
-        !matches!(
-            self,
-            Hello { .. } | Ping(_) | Ack(_) | Input(_) | Clipboard(_) | Quality(_) | Monitor(_) | FileBegin { .. }
-                | FileChunk(_) | FileEnd
-        )
+        match self {
+            Hello { .. } | Ping(_) | Ack(_) | Input(_) | Clipboard(_) | Quality(_) | Monitor(_) => 0,
+            FileBegin { .. } | FileChunk(_) | FileEnd => 0,
+            Got(_) => 5,
+            Rate(_) => 6,
+            _ => 4,
+        }
     }
 }
 
@@ -219,7 +224,7 @@ pub enum ToViewer {
 /// özel bir `Ping` ile duyurulur; destekleyen bilgisayar `Features` ile karşılık verir.
 const HELLO: u64 = u64::MAX - 0xffff;
 /// 5: izleyen, karelerin varışını bildirir (`Got`).
-pub const LEVEL: u32 = 5;
+pub const LEVEL: u32 = 6;
 
 pub fn hello() -> ToHost {
     ToHost::Ping(HELLO + LEVEL as u64)

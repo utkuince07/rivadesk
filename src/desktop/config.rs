@@ -37,6 +37,8 @@ pub struct Config {
     /// Son seçilen görüntü kalitesi ve çözünürlük sınırı; yeni oturumlar bununla açılır.
     pub quality: Quality,
     pub limit: u16,
+    /// İzlerken istenen en yüksek kare hızı; 0: sınırsız.
+    pub rate: u8,
     /// Yeni sürüm çıkınca haber ver.
     pub updates: bool,
     /// Bildirimi gösterilmiş son sürüm.
@@ -85,6 +87,7 @@ impl Default for Config {
             perms: Perms::ALL,
             quality: Quality::Balanced,
             limit: 0,
+            rate: 0,
             updates: true,
             seen_update: String::new(),
             menu: true,

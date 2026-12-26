@@ -12,7 +12,7 @@ pub fn open() -> Result<Box<dyn ScreenSource>> {
             Err(e) => {
                 // Uzaktan denetim portalı olmayan ortamlar (ör. Sway) ekranı yine de verebilir.
                 let mut s = RealScreen::default();
-                if crate::wayland::unavailable(&e) && s.grab(0, vec![]).is_ok() {
+                if crate::wayland::unavailable(&e) && s.grab(0, vec![], Duration::ZERO).is_ok() {
                     return Ok(Box::new(s));
                 }
                 return Err(e);
@@ -71,7 +71,7 @@ impl ScreenSource for RealScreen {
             .collect())
     }
 
-    fn grab(&mut self, monitor: usize, buf: Vec<u8>) -> Result<Option<Shot>> {
+    fn grab(&mut self, monitor: usize, buf: Vec<u8>, wait: Duration) -> Result<Option<Shot>> {
         self.refresh()?;
         let (m, g) = self.list.get(monitor).or(self.list.first()).context("monitör bulunamadı")?;
         let g = *g;
@@ -83,7 +83,7 @@ impl ScreenSource for RealScreen {
                 None if crate::wayland::active() => Err(anyhow::anyhow!("Wayland")),
                 None => Fast::open(g),
             };
-            match fast.and_then(|mut f| f.grab(g, buf).map(|s| (f, s))) {
+            match fast.and_then(|mut f| f.grab(g, buf, wait).map(|s| (f, s))) {
                 Ok((f, shot)) => {
                     self.fast = Some(f);
                     self.failures = 0;
@@ -100,7 +100,7 @@ impl ScreenSource for RealScreen {
             }
         }
         #[cfg(target_os = "macos")]
-        drop(buf);
+        let _ = (buf, wait);
         let shot = m.capture_image().context("ekran yakalanamadı").map(|img| Shot {
             w: img.width(),
             h: img.height(),

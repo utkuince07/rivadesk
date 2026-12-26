@@ -28,7 +28,10 @@ pub struct Shot {
 pub trait ScreenSource {
     fn monitors(&mut self) -> Result<Vec<String>>;
     /// Son çağrıdan beri ekran değişmediyse `None` dönebilir. `buf`: yeniden kullanılabilecek bellek.
-    fn grab(&mut self, monitor: usize, buf: Vec<u8>) -> Result<Option<Shot>>;
+    /// Değişikliği kendisi haber alabilen kaynak, en çok `wait` kadar onu bekler; öbürleri hemen döner.
+    fn grab(&mut self, monitor: usize, buf: Vec<u8>, wait: Duration) -> Result<Option<Shot>>;
+    /// Karşı taraf kısa kenarı en çok bu kadar piksel istiyor; 0: sınırsız.
+    fn limit(&mut self, _: u32) {}
 }
 
 /// `limit` kısa kenarı aşan ekranın gönderilecek boyutu; aşmıyorsa `None`. Boyutlar çifttir.

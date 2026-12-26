@@ -9,7 +9,8 @@ use std::io::{Read, Write};
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub enum Ask {
     Monitors,
-    Grab { monitor: u32 },
+    /// `wait`: değişiklik için beklenecek milisaniye.
+    Grab { monitor: u32, wait: u32 },
     Input(InputMsg, Geometry),
     /// Basılı kalan her şeyi bırak.
     Release,
@@ -71,7 +72,7 @@ mod tests {
         let g = Geometry { x: -1920, y: 3, w: 1920, h: 1080 };
         let list = [
             Ask::Monitors,
-            Ask::Grab { monitor: 2 },
+            Ask::Grab { monitor: 2, wait: 16 },
             Ask::Input(InputMsg::Text("şifre€😀".into()), g),
             Ask::Release,
         ];

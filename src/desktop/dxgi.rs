@@ -12,15 +12,15 @@ use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::Threading::*;
 
 /// Ekran değişmezse bir yakalamanın en uzun bekleyeceği süre.
-const WAIT_MS: u64 = 16;
 
 /// Windows, penceresi arkada ya da simge durumunda olan programı yavaşlatır ve zamanlayıcısını
-/// kabalaştırır; paylaşan bilgisayarda pencere hep öyledir ve kare hızı düşer.
-pub fn full_speed() {
+/// kabalaştırır; paylaşan bilgisayarda pencere hep öyledir ve kare hızı düşer. Oturum yokken
+/// karar yine Windows'undur: boştaki program pil harcamaz.
+pub fn full_speed(on: bool) {
     let set = |mask| {
         let state = PROCESS_POWER_THROTTLING_STATE {
             Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-            ControlMask: mask,
+            ControlMask: if on { mask } else { 0 },
             StateMask: 0,
         };
         // GÜVENLİK: yapı çağrı boyunca yaşar ve boyutu doğru bildirilir.
@@ -109,12 +109,12 @@ impl Fast {
     }
 
     /// `None`: ekran değişmedi. Hata (çözünürlük değişimi, UAC penceresi) yeniden açmayı gerektirir.
-    pub fn grab(&mut self, g: Geometry, mut buf: Vec<u8>) -> Result<Option<Shot>> {
+    pub fn grab(&mut self, g: Geometry, mut buf: Vec<u8>, wait: Duration) -> Result<Option<Shot>> {
         ensure!(g == self.g, "ekran düzeni değişti");
         // GÜVENLİK: alınan kare her yoldan bırakılır, eşlenen bellek bırakılmadan önce kopyalanır.
         unsafe {
             let (mut info, mut res) = (DXGI_OUTDUPL_FRAME_INFO::default(), None);
-            let end = Instant::now() + Duration::from_millis(if self.first { 200 } else { WAIT_MS });
+            let end = Instant::now() + if self.first { Duration::from_millis(200) } else { wait };
             loop {
                 let wait = end.saturating_duration_since(Instant::now()).as_millis() as u32;
                 match self.dup.AcquireNextFrame(wait, &mut info, &mut res) {

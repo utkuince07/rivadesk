@@ -51,13 +51,14 @@ enum Cmd {
 }
 
 fn main() -> Result<()> {
-    #[cfg(windows)]
-    rivadesk::dxgi::full_speed();
     // Bunların karşısında kullanıcı yoktur: pencere açmamalı, hatayı günlüğe yazmalıdır.
     #[cfg(windows)]
     match std::env::args().nth(1).as_deref() {
         Some("service") => return rivadesk::service::run_service(),
-        Some("helper") => return rivadesk::service::run_helper(),
+        Some("helper") => {
+            rivadesk::dxgi::full_speed(true);
+            return rivadesk::service::run_helper();
+        }
         _ => {}
     }
     platform::attach_console();

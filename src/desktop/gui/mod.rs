@@ -297,8 +297,9 @@ impl eframe::App for App {
             }
             match v.show(ui, &self.rt) {
                 None => {
-                    if (v.quality, v.limit) != (self.cfg.quality, self.cfg.limit) {
-                        (self.cfg.quality, self.cfg.limit) = (v.quality, v.limit);
+                    let old = (self.cfg.quality, self.cfg.limit, self.cfg.rate);
+                    if (v.quality, v.limit, v.fps) != old {
+                        (self.cfg.quality, self.cfg.limit, self.cfg.rate) = (v.quality, v.limit, v.fps);
                         self.save();
                     }
                     self.view = Some(v)
@@ -415,7 +416,7 @@ impl App {
             move || wake.request_repaint(),
         );
         self.password.clear();
-        self.view = Some(View::new(session, self.cfg.quality, self.cfg.limit));
+        self.view = Some(View::new(session, self.cfg.quality, self.cfg.limit, self.cfg.rate));
     }
 
     /// Oturumun son görüntüsünü bilgisayar kartında göstermek için saklar.
@@ -479,7 +480,10 @@ impl App {
     /// Bu bilgisayar izlenirken her zaman görünen uyarı şeridi.
     fn active_banner(&mut self, ui: &mut egui::Ui) {
         let Some(a) = self.host.state.lock().unwrap().active.clone() else { return };
-        ui.ctx().request_repaint_after(Duration::from_secs(1));
+        // Pencere görünmüyorken süreyi saymanın anlamı yok.
+        if !self.hidden && ui.input(|i| i.viewport().minimized) != Some(true) {
+            ui.ctx().request_repaint_after(Duration::from_secs(1));
+        }
         let p = pal(ui);
         egui::Panel::top("banner")
             .frame(egui::Frame::new().fill(p.red).inner_margin(egui::Margin::symmetric(16, 8)))

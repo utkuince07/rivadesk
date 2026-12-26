@@ -27,6 +27,12 @@ pub struct View {
     pub quality: Quality,
     /// Kısa kenar için piksel sınırı; 0: karşı ekranın kendi çözünürlüğü.
     pub limit: u16,
+    /// En yüksek kare hızı; 0: sınırsız.
+    pub fps: u8,
+    /// Son ölçümde hiç kare gelmedi.
+    still: bool,
+    /// Pencerenin başlığı.
+    title: String,
     /// Karşı tarafın sürüm 4 özellikleri bu bağlantıda duyuruldu.
     greeted: bool,
     sound: bool,
@@ -51,7 +57,7 @@ pub struct View {
 }
 
 impl View {
-    pub fn new(session: Session, quality: Quality, limit: u16) -> Self {
+    pub fn new(session: Session, quality: Quality, limit: u16, fps: u8) -> Self {
         Self {
             session,
             tex: None,
@@ -64,6 +70,9 @@ impl View {
             hint_until: None,
             quality,
             limit,
+            fps,
+            still: false,
+            title: String::new(),
             greeted: false,
             sound: false,
             watch: false,
@@ -179,6 +188,9 @@ impl View {
             if self.limit != 0 {
                 self.session.send(ToHost::Limit(self.limit));
             }
+            if self.fps != 0 {
+                self.session.send(ToHost::Rate(self.fps));
+            }
             if self.sound {
                 self.session.send(ToHost::Sound(true));
             }
@@ -210,10 +222,18 @@ impl View {
             let mbit = received.saturating_sub(self.rate.1) as f64 * 8e-6 / s;
             let ms = latency.map(|l| format!("{} ms · ", l.as_millis())).unwrap_or_default();
             let text = format!("{ms}{:.0} kare/sn · {mbit:.1} Mbit/sn", self.rate.2 as f64 / s);
+            self.still = self.rate.2 == 0;
             self.rate = (Instant::now(), received, 0, text);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{} - Riva Desk", info.name)));
+            let title = format!("{} - Riva Desk", info.name);
+            if self.title != title {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+                self.title = title;
+            }
         }
-        ctx.request_repaint_after(Duration::from_secs(1));
+        // Görüntü durduysa yazacak yeni bir şey yok; gecikme ölçümü geldikçe zaten çizilir.
+        if !self.still || status != Status::Active {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
 
         // Çubuk çizilirken Esc menüyü kapatır; o basış karşı tarafa gitmez.
         self.menu = egui::Popup::is_any_open(&ctx);
@@ -525,7 +545,7 @@ impl View {
     }
 
     fn quality_menu(&mut self, ui: &mut egui::Ui, wide: bool) {
-        let old = (self.quality, self.limit);
+        let old = (self.quality, self.limit, self.fps);
         let name = match (if self.greeted { self.limit } else { 0 }, old.0) {
             (0, Quality::Fast) => "Hızlı".into(),
             (0, Quality::Balanced) => "Dengeli".into(),
@@ -559,12 +579,21 @@ impl View {
             ] {
                 ui.selectable_value(&mut self.quality, q, text);
             }
+            if self.greeted {
+                ui.separator();
+                muted(ui, "Kare hızı");
+                ui.selectable_value(&mut self.fps, 0, "60  -  En akıcı");
+                ui.selectable_value(&mut self.fps, 30, "30  -  Pili ve işlemciyi yormaz");
+            }
         });
         if old.0 != self.quality {
             self.session.send(ToHost::Quality(self.quality));
         }
         if old.1 != self.limit {
             self.session.send(ToHost::Limit(self.limit));
+        }
+        if old.2 != self.fps {
+            self.session.send(ToHost::Rate(self.fps));
         }
     }
 

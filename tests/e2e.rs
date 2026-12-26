@@ -1,5 +1,6 @@
 //! Aktarıcı + sahte ekranlı host + gerçek istemci, gerçek TCP üzerinden.
 use std::sync::mpsc::{channel, Receiver};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
@@ -15,7 +16,7 @@ impl ScreenSource for FakeScreen {
     fn monitors(&mut self) -> anyhow::Result<Vec<String>> {
         Ok(vec!["1".into(), "2".into()])
     }
-    fn grab(&mut self, monitor: usize, _: Vec<u8>) -> anyhow::Result<Option<Shot>> {
+    fn grab(&mut self, monitor: usize, _: Vec<u8>, _: std::time::Duration) -> anyhow::Result<Option<Shot>> {
         let (w, h) = [(300, 200), (100, 50)][monitor];
         let px = [200, 30, 30, 255].repeat((w * h) as usize);
         Ok(Some(Shot { w, h, px, bgra: false, geometry: Geometry { x: 0, y: 0, w, h } }))
@@ -505,7 +506,7 @@ async fn old_host_never_gets_unknown_messages() {
             match r.recv::<ToHost>().await.unwrap() {
                 ToHost::Ping(t) => w.send(&ToViewer::Pong(t)).await.unwrap(),
                 ToHost::Quality(_) => return,
-                m => assert!(!m.modern(), "eski bilgisayara yeni mesaj gitti: {m:?}"),
+                m => assert!(m.level() == 0, "eski bilgisayara yeni mesaj gitti: {m:?}"),
             }
         }
     });
@@ -570,4 +571,67 @@ async fn viewer_downloads_uploads_and_cancels() {
     })
     .await;
     assert!(!to.join("dev").exists(), "iptal edilen dosya kalmamalı");
+}
+
+/// Değişikliği haber veremeyen ekran: her soruşta görüntüyü verir ve kaç kez sorulduğunu sayar.
+struct Counted {
+    asked: Arc<AtomicU32>,
+    color: Arc<AtomicU32>,
+}
+impl ScreenSource for Counted {
+    fn monitors(&mut self) -> anyhow::Result<Vec<String>> {
+        Ok(vec!["1".into()])
+    }
+    fn grab(&mut self, _: usize, _: Vec<u8>, _: Duration) -> anyhow::Result<Option<Shot>> {
+        self.asked.fetch_add(1, Relaxed);
+        let (w, h) = (128, 64);
+        let c = self.color.load(Relaxed) as u8;
+        let px = [c, c, c, 255].repeat((w * h) as usize);
+        Ok(Some(Shot { w, h, px, bgra: false, geometry: Geometry { x: 0, y: 0, w, h } }))
+    }
+}
+
+/// Duran ekrana seyrek bakılır, izleyen bir şey yapınca hemen hızlanılır; istenen kare hızı aşılmaz.
+#[tokio::test(flavor = "multi_thread")]
+async fn still_screen_rests_and_rate_is_respected() {
+    let (asked, color) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    let (a, c) = (asked.clone(), color.clone());
+    let h = Host::new("dogru-parola".into(), true, String::new(), false).with_devices(
+        Box::new(move || Ok(Box::new(Counted { asked: a.clone(), color: c.clone() }))),
+        Box::new(|| Ok(Box::new(FakeInput(channel().0)))),
+    );
+    let s = connect(&direct(&Arc::new(h)).await, "dogru-parola", "");
+    until("özellikler", || s.state.lock().unwrap().features.clone()).await;
+    // Verilen sürede kaç kez soruldu, kaç kare geldi.
+    let count = async |ms: u64, moving: bool| {
+        let (from, start, mut frames) = (asked.load(Relaxed), Instant::now(), 0);
+        while start.elapsed() < Duration::from_millis(ms) {
+            if moving {
+                color.fetch_add(40, Relaxed);
+            }
+            for u in std::mem::take(&mut s.state.lock().unwrap().updates) {
+                if let Update::FrameEnd(n) = u {
+                    s.send(ToHost::Ack(n));
+                    frames += 1;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(4)).await;
+        }
+        (asked.load(Relaxed) - from, frames)
+    };
+    count(6500, false).await;
+    let (still, _) = count(1000, false).await;
+    assert!((5..=20).contains(&still), "duran ekrana saniyede {still} kez bakıldı");
+    s.send(ToHost::Input(InputMsg::Move { x: 1, y: 1 }));
+    let (busy, _) = count(700, false).await;
+    assert!(busy >= 25, "girdiden sonra yalnızca {busy} kez bakıldı");
+
+    s.send(ToHost::Rate(10));
+    count(300, true).await;
+    let (_, slow) = count(2000, true).await;
+    s.send(ToHost::Rate(0));
+    count(300, true).await;
+    let (_, fast) = count(2000, true).await;
+    assert!((10..=22).contains(&slow), "10 kare/sn istendi, 2 saniyede {slow} geldi");
+    assert!(fast > 2 * slow, "sınır kalkınca {fast}");
 }

@@ -175,8 +175,8 @@ impl ScreenSource for Phone {
         Ok(vec![format!("1: {}×{}", f.w, f.h)])
     }
 
-    fn grab(&mut self, _: usize, buf: Vec<u8>) -> Result<Option<Shot>> {
-        let mut f = FRAME.lock().unwrap();
+    fn grab(&mut self, _: usize, buf: Vec<u8>, wait: Duration) -> Result<Option<Shot>> {
+        let mut f = ARRIVED.wait_timeout_while(FRAME.lock().unwrap(), wait, |f| !f.fresh).unwrap().0;
         if !std::mem::take(&mut f.fresh) {
             return Ok(None);
         }
@@ -184,6 +184,17 @@ impl ScreenSource for Phone {
         let geometry = Geometry { x: 0, y: 0, w: f.w, h: f.h };
         Ok(Some(Shot { w: f.w, h: f.h, px, bgra: false, geometry }))
     }
+
+    /// Küçültmeyi ekranı çizen donanım yapar; işlemciye yük olmaz.
+    fn limit(&mut self, n: u32) {
+        post(format!("n{n}"));
+    }
+}
+
+/// Önceki kare alındı mı? Alınmadıysa yenisini kopyalamak boşunadır.
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_hostReady(_: JNIEnv, _: JClass) -> jboolean {
+    !FRAME.lock().unwrap().fresh as jboolean
 }
 
 /// `image`: RGBA satırlar, satır başına `stride` bayt.

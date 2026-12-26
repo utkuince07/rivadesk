@@ -21,6 +21,9 @@ final class Core {
     static native void init(android.content.Context app);
     static native long start(String address, String password, String relay, String name, String downloads);
     static native void stop(long id);
+    /** Çizilecek ya da gösterilecek bir şey olana kadar bekler; oturum kapandıysa false. */
+    static native boolean await(long id);
+    /** Gelen kareleri `draw` için hazırlar; durum değiştiyse JSON, değişmediyse null. */
     static native String poll(long id);
     static native long draw(long id, Bitmap bitmap);
     static native void move(long id, int x, int y);
@@ -35,7 +38,9 @@ final class Core {
     // Bundan sonrakiler karşı taraf 0.7 ve sonrasıysa etkilidir.
     static native void limit(long id, int pixels);
     static native void sound(long id, boolean on);
-    /** Bekleyen sesi `out`a yazar (48 kHz, çift kanal), örnek sayısını döner. */
+    /** Saniyede en çok kaç kare gelsin; 0: sınırsız. */
+    static native void rate(long id, int fps);
+    /** Bekleyen sesi `out`a yazar (48 kHz, çift kanal), örnek sayısını döner. Ses yoksa yarım saniye bekler. */
     static native int pcm(long id, short[] out);
     static native void chat(long id, String text);
     static final int LOCK = 0, RESTART = 1, SHUT_DOWN = 2;
@@ -53,6 +58,8 @@ final class Core {
     static native String hostNext(int ms);
     /** Paylaşımın durumu (JSON); kapalıysa null. */
     static native String hostState();
+    /** Son verilen kare alındıysa true; alınmadan yenisini vermek boşunadır. */
+    static native boolean hostReady();
     static native void hostFrame(java.nio.ByteBuffer rgba, int w, int h, int stride);
     /** 48 kHz çift kanal; `n` eksiyse ses alınamadı. */
     static native void hostSound(short[] pcm, int n);

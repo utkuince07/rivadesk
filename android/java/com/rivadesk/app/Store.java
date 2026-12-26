@@ -54,9 +54,15 @@ final class Store {
     boolean direct() { return prefs.getBoolean("direct", false); }
     void direct(boolean v) { prefs.edit().putBoolean("direct", v).apply(); }
 
-    /** Son seçilen çözünürlük sınırı ve kalite; yeni oturumlar bununla açılır. */
-    int limit() { return prefs.getInt("limit", 0); }
+    /**
+     * Son seçilen çözünürlük sınırı ve kalite; yeni oturumlar bununla açılır. Telefon ekranı
+     * 1080 pikselden fazlasını gösteremez: hiç seçilmediyse fazlası boşuna inip çözülmez.
+     */
+    int limit() { return prefs.getInt("limit", 1080); }
     void limit(int v) { prefs.edit().putInt("limit", v).apply(); }
+    /** İstenen en yüksek kare hızı; 0: sınırsız. */
+    int rate() { return prefs.getInt("rate", 0); }
+    void rate(int v) { prefs.edit().putInt("rate", v).apply(); }
     int quality() { return prefs.getInt("quality", 1); }
     void quality(int v) { prefs.edit().putInt("quality", v).apply(); }
     boolean updates() { return prefs.getBoolean("updates", true); }

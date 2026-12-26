@@ -10,7 +10,8 @@ use jni::JNIEnv;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::Duration;
 
 struct Live {
     /// Kapanmış oturuma ait gecikmiş çağrıları ayırt eder.
@@ -18,6 +19,16 @@ struct Live {
     session: Session,
     updates: VecDeque<Update>,
     dirty: Arc<AtomicBool>,
+    /// Java'ya en son verilen durum (`ViewState::rev`).
+    seen: Option<u64>,
+}
+
+/// Oturumda çizilecek ya da gösterilecek bir şey oldu.
+static WOKEN: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
+
+fn wake() {
+    drop(WOKEN.0.lock().unwrap());
+    WOKEN.1.notify_all();
 }
 
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
@@ -78,11 +89,14 @@ extern "system" fn Java_com_rivadesk_app_Core_start(
     let relay = crate::p2p::or_builtin(&relay);
     let dirty = Arc::new(AtomicBool::new(true));
     let d = dirty.clone();
-    let wake = move || d.store(true, Ordering::Release);
+    let wake = move || {
+        d.store(true, Ordering::Release);
+        wake();
+    };
     let session = Session::start(runtime().handle(), address, password, relay, name, downloads.into(), wake);
     let mut next = NEXT.lock().unwrap();
     *next += 1;
-    *LIVE.lock().unwrap() = Some(Live { id: *next, session, updates: VecDeque::new(), dirty });
+    *LIVE.lock().unwrap() = Some(Live { id: *next, session, updates: VecDeque::new(), dirty, seen: None });
     *next
 }
 
@@ -92,9 +106,24 @@ extern "system" fn Java_com_rivadesk_app_Core_stop(_: JNIEnv, _: JClass, id: jlo
     if live.as_ref().is_some_and(|l| l.id == id) {
         *live = None;
     }
+    drop(live);
+    wake();
 }
 
-/// Durum değiştiyse JSON, değişmediyse null.
+/// Yeni bir şey olana kadar bekler; oturum kapandıysa `false`.
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_await(_: JNIEnv, _: JClass, id: jlong) -> jboolean {
+    let mut g = WOKEN.0.lock().unwrap();
+    loop {
+        match with(id, |l| l.dirty.load(Ordering::Acquire)) {
+            None => return 0,
+            Some(true) => return 1,
+            Some(false) => g = WOKEN.1.wait(g).unwrap(),
+        }
+    }
+}
+
+/// Gelen kareleri `draw` için sıraya koyar. Durum değiştiyse JSON, değişmediyse null.
 #[no_mangle]
 extern "system" fn Java_com_rivadesk_app_Core_poll(env: JNIEnv, _: JClass, id: jlong) -> jstring {
     let json = with(id, |l| {
@@ -103,6 +132,12 @@ extern "system" fn Java_com_rivadesk_app_Core_poll(env: JNIEnv, _: JClass, id: j
         }
         let mut s = l.session.state.lock().unwrap();
         let updates = std::mem::take(&mut s.updates);
+        // Karelerde değişmeyen durumu yeniden yazıp okumak pil harcar.
+        if l.seen.replace(s.rev) == Some(s.rev) {
+            drop(s);
+            l.updates.extend(updates);
+            return None;
+        }
         let (status, why) = match &s.status {
             Status::Connecting => ("connecting", String::new()),
             Status::WaitingApproval => ("waiting", String::new()),
@@ -324,12 +359,20 @@ extern "system" fn Java_com_rivadesk_app_Core_sound(_: JNIEnv, _: JClass, id: jl
     send(id, ToHost::Sound(on != 0));
 }
 
-/// Gelen sesi `out` dizisine aktarır; yazılan örnek sayısını döner.
+#[no_mangle]
+extern "system" fn Java_com_rivadesk_app_Core_rate(_: JNIEnv, _: JClass, id: jlong, n: jint) {
+    send(id, ToHost::Rate(n.clamp(0, 255) as u8));
+}
+
+/// Gelen sesi `out` dizisine aktarır; yazılan örnek sayısını döner. Ses yoksa yarım saniye bekler.
 #[no_mangle]
 extern "system" fn Java_com_rivadesk_app_Core_pcm(env: JNIEnv, _: JClass, id: jlong, out: JShortArray) -> jint {
     let room = env.get_array_length(&out).unwrap_or(0) as usize;
-    let part = with(id, |l| {
-        let mut s = l.session.state.lock().unwrap();
+    // Beklerken oturumun kilidi tutulmaz.
+    let part = with(id, |l| l.session.state.clone()).map(|state| {
+        let quiet = |s: &mut crate::viewer::ViewState| s.sound.is_empty();
+        let wait = Duration::from_millis(500);
+        let mut s = crate::viewer::HEARD.wait_timeout_while(state.lock().unwrap(), wait, quiet).unwrap().0;
         let n = s.sound.len().min(room);
         s.sound.drain(..n).collect::<Vec<_>>()
     });

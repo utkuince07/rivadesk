@@ -151,6 +151,9 @@ const RESUME_WINDOW: Duration = Duration::from_secs(15 * 60);
 const FREE_ATTEMPTS: u32 = 5;
 /// Saniyede 60 kare; uyku payı olarak biraz kısa.
 const FRAME_TIME: Duration = Duration::from_micros(16_400);
+/// Ekran duruyorken değişikliği haber veren kaynağın en uzun bekleyişi. Değişiklik onu hemen uyandırır;
+/// kalite değişimi gibi istekler ise bu süre içinde görülür.
+const STILL_WAIT: Duration = Duration::from_millis(200);
 
 impl Host {
     pub fn new(password: String, auto_accept: bool, relay: String, direct: bool) -> Self {
@@ -668,7 +671,10 @@ impl Host {
                         let _ = ctl_tx.send(ToViewer::Features(Features { version: LEVEL, mac: os::mac() }));
                         self.update(|s| s.talk = Some(ctl_tx.clone()));
                     }
-                    ToHost::Limit(n) => shared.with(|s| s.limit = Some(n as u32)),
+                    ToHost::Limit(n) => shared.with(|s| {
+                        (s.limit, s.shrink, s.moved) = (Some(n as u32), Some(n as u32), true)
+                    }),
+                    ToHost::Rate(n) => shared.with(|s| s.rate = n),
                     ToHost::Chat(t) => {
                         let t: String = t.chars().take(MAX_CHAT).collect();
                         self.update(|s| {
@@ -728,13 +734,15 @@ impl Host {
                         let now = Instant::now();
                         s.pace.get_or_insert_with(|| Pacer::new(now)).got(n, now)
                     }),
-                    ToHost::Quality(q) => shared.with(|s| s.quality = Some(q)),
-                    ToHost::Monitor(m) => shared.with(|s| s.monitor = m as usize),
+                    ToHost::Quality(q) => shared.with(|s| (s.quality, s.moved) = (Some(q), true)),
+                    ToHost::Monitor(m) => shared.with(|s| (s.monitor, s.moved) = (m as usize, true)),
                     // Tuşu bırakma her zaman geçerli: izin kapanınca basılı kalmasın.
                     ToHost::Input(m)
                         if perms.input
                             || matches!(m, InputMsg::Button { down: false, .. }) =>
                     {
+                        // Yapılan işin sonucu hemen görülsün.
+                        shared.with(|s| s.moved = true);
                         let _ = input_tx.send(m);
                     }
                     ToHost::Clipboard(t) if perms.clipboard && t.len() <= MAX_CLIPBOARD => {
@@ -851,7 +859,7 @@ impl Host {
             let mut idle_since = Instant::now();
             let mut due = Instant::now();
             loop {
-                let (monitor, buf) = {
+                let (monitor, buf, pending, shrink) = {
                     let mut s = shared.inner.lock().unwrap();
                     while !s.stop && !s.want {
                         s = shared.cond.wait(s).unwrap();
@@ -860,10 +868,24 @@ impl Host {
                         return;
                     }
                     s.want = false;
-                    (s.monitor, std::mem::take(&mut s.spare))
+                    let pending = matches!(s.shot, Some((_, Ok(Some(_)))));
+                    (s.monitor, std::mem::take(&mut s.spare), pending, s.shrink.take())
                 };
-                let shot = screen.grab(monitor, buf);
+                if let Some(n) = shrink {
+                    screen.limit(n);
+                }
+                // Gönderilmeyi bekleyen kare varken yenisi için oyalanma.
+                let still = idle_since.elapsed();
+                let wait = match still > Duration::from_secs(1) {
+                    _ if pending => Duration::ZERO,
+                    true => STILL_WAIT,
+                    false => FRAME_TIME,
+                };
+                let asked = Instant::now();
+                let shot = screen.grab(monitor, buf, wait);
                 let failed = shot.is_err();
+                // Değişikliği gerçekten bekledi: yeniden sormak pahalı değil.
+                let same = matches!(shot, Ok(None)) && asked.elapsed() + Duration::from_millis(2) >= wait;
                 shared.with(|s| {
                     if let Ok(Some(shot)) = &shot {
                         s.geometry = shot.geometry;
@@ -875,19 +897,37 @@ impl Host {
                     };
                     s.shot = Some((Instant::now(), shot));
                 });
-                if shared.with(|s| std::mem::take(&mut s.moved)) {
-                    idle_since = Instant::now();
-                }
-                // Kilit ekranı gibi geçici hatalarda ve uzun süre duran ekranda işlemciyi yorma.
+                // Kilit ekranı gibi geçici hatalarda işlemciyi yorma. Duran ekranda, değişmediğini
+                // bilmeden aynı kareyi veren kaynağa da giderek seyrek bakılır.
+                let mut s = shared.inner.lock().unwrap();
                 let pace = match failed {
                     true => Duration::from_millis(500),
-                    false if idle_since.elapsed() > Duration::from_secs(1) => 2 * FRAME_TIME,
-                    false => FRAME_TIME,
+                    false if same || still < Duration::from_secs(1) => FRAME_TIME,
+                    false if still < Duration::from_secs(5) => 2 * FRAME_TIME,
+                    false if still < Duration::from_secs(30) => 4 * FRAME_TIME,
+                    false => 7 * FRAME_TIME,
+                };
+                let slowest = match s.rate {
+                    0 => Duration::ZERO,
+                    n => Duration::from_secs(1) / n.max(5) as u32,
                 };
                 // Sıradaki an öncekinden sayılır: uykunun her seferki taşması birikip kare kaçırtmasın.
-                let now = Instant::now();
-                due = (due + pace).max(now);
-                std::thread::sleep(due - now);
+                due = (due + pace.max(slowest)).max(Instant::now());
+                let least = due.min(Instant::now() + FRAME_TIME.max(slowest));
+                // Karşı taraf bir şey yapınca ya da görüntü oynayınca seyrek bakış hemen biter.
+                loop {
+                    let now = Instant::now();
+                    let until = if s.moved && !failed { least } else { due };
+                    if s.stop || until <= now {
+                        due = until;
+                        break;
+                    }
+                    s = shared.cond.wait_timeout(s, until - now).unwrap().0;
+                }
+                if std::mem::take(&mut s.moved) {
+                    idle_since = Instant::now();
+                }
+                drop(s);
             }
         });
     }
@@ -996,7 +1036,7 @@ fn prepare_loop(
                     s.want = true;
                     shared.cond.notify_all();
                 }
-                s = shared.cond.wait_timeout(s, Duration::from_millis(100)).unwrap().0;
+                s = shared.cond.wait_timeout(s, Duration::from_secs(1)).unwrap().0;
             }
             if monitor != s.monitor {
                 monitor = s.monitor;
@@ -1052,12 +1092,16 @@ struct StreamInner {
     /// Son yakalanan kare; içteki `None`: ekran aynı.
     shot: Option<(Instant, Result<Option<Shot>>)>,
     spare: Vec<u8>,
-    /// Son bakıştan beri kare gönderildi.
+    /// Son bakıştan beri kare gönderildi ya da karşı taraf bir şey yaptı.
     moved: bool,
     monitor: usize,
     quality: Option<Quality>,
     /// Yeni istenen çözünürlük sınırı.
     limit: Option<u32>,
+    /// Aynısı, ekran kaynağı için.
+    shrink: Option<u32>,
+    /// Karşı tarafın istediği en yüksek kare hızı; 0: sınırsız.
+    rate: u8,
     geometry: Geometry,
 }
 

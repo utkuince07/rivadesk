@@ -32,6 +32,8 @@ pub enum Update {
 }
 
 pub struct ViewState {
+    /// Görüntü ve ses dışında bir şey değiştikçe artar.
+    pub rev: u64,
     pub status: Status,
     pub info: Option<HostInfo>,
     pub updates: Vec<Update>,
@@ -123,6 +125,7 @@ impl Session {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let state = Arc::new(Mutex::new(ViewState {
+            rev: 0,
             status: Status::Connecting,
             info: None,
             updates: vec![],
@@ -192,6 +195,14 @@ struct Net {
 
 impl Net {
     fn with(&self, f: impl FnOnce(&mut ViewState)) {
+        self.draw(|s| {
+            f(s);
+            s.rev += 1;
+        });
+    }
+
+    /// Yalnızca görüntü değişti.
+    fn draw(&self, f: impl FnOnce(&mut ViewState)) {
         f(&mut self.state.lock().unwrap());
         (self.wake)();
     }
@@ -303,7 +314,7 @@ impl Net {
                     Some(m) = chunk_rx.recv() => m,
                 };
                 // Eski sürüm tanımadığı mesajda bağlantıyı koparır.
-                if msg.modern() && self.state.lock().unwrap().features.is_none() {
+                if msg.level() > self.state.lock().unwrap().features.as_ref().map_or(0, |f| f.version) {
                     continue;
                 }
                 tokio::time::timeout(DEAD_AFTER, w.send(&msg))
@@ -317,7 +328,7 @@ impl Net {
             while let Some(d) = draw_rx.recv().await {
                 let (n, batch, frames) = match d {
                     Draw::Resize { w, h } => {
-                        self.with(|s| s.updates.push(Update::Resize { w, h }));
+                        self.draw(|s| s.updates.push(Update::Resize { w, h }));
                         continue;
                     }
                     Draw::Frame { n, batch, frames } => (n, batch, frames),
@@ -351,7 +362,7 @@ impl Net {
                 });
                 let (decoded, dec) = decoded.await??;
                 decoder = dec;
-                self.with(|s| {
+                self.draw(|s| {
                     s.bytes += bytes as u64;
                     s.updates.extend(decoded);
                     s.updates.push(Update::FrameEnd(n));
@@ -422,13 +433,15 @@ impl Net {
                         #[cfg(not(target_os = "android"))]
                         let _ = speaker.send(pcm);
                         #[cfg(target_os = "android")]
-                        self.with(|s| {
+                        {
+                            let mut s = self.state.lock().unwrap();
                             // Uygulama arkadayken birikmesin: en çok yarım saniye.
                             if s.sound.len() > sound::RATE as usize {
                                 s.sound.clear();
                             }
                             s.sound.extend(pcm);
-                        });
+                            HEARD.notify_all();
+                        }
                     }
                     ToViewer::FileBegin { name, size } => {
                         incoming = match Incoming::begin(&self.downloads, &name, size) {
@@ -514,6 +527,10 @@ impl Net {
         .await
     }
 }
+
+/// Çalınacak ses geldi (`ViewState::sound`).
+#[cfg(target_os = "android")]
+pub static HEARD: std::sync::Condvar = std::sync::Condvar::new();
 
 type Patch<T> = (usize, usize, usize, usize, T);
 

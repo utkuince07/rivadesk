@@ -401,7 +401,7 @@ impl Worker {
         }
         let r = match ask {
             Ask::Monitors => self.screen.get_or_insert_default().monitors().map(Reply::Monitors),
-            Ask::Grab { monitor } => self.grab(monitor as usize),
+            Ask::Grab { monitor, wait } => self.grab(monitor as usize, Duration::from_millis(wait as u64)),
             Ask::Input(m, g) => self.apply(m, g).map(|_| Reply::Done),
             Ask::Release => unreachable!("yukarıda ele alındı"),
         };
@@ -415,9 +415,9 @@ impl Worker {
         self.input.as_mut().expect("az önce açıldı").apply(m, g)
     }
 
-    fn grab(&mut self, monitor: usize) -> Result<Reply> {
+    fn grab(&mut self, monitor: usize, wait: Duration) -> Result<Reply> {
         let spare = self.share.as_mut().map(|s| std::mem::take(&mut s.spare)).unwrap_or_default();
-        let Some(shot) = self.screen.get_or_insert_default().grab(monitor, spare)? else { return Ok(Reply::Same) };
+        let Some(shot) = self.screen.get_or_insert_default().grab(monitor, spare, wait)? else { return Ok(Reply::Same) };
         let mut map = None;
         if self.share.as_ref().is_none_or(|s| s.view.len < shot.px.len()) {
             let (s, handle) = Share::new(shot.px.len(), &self.client)?;
@@ -588,8 +588,8 @@ impl Link {
     }
 
     /// Dıştaki hata bağlantının koptuğunu, içteki yardımcının hatasını bildirir.
-    fn grab(&mut self, monitor: usize, mut buf: Vec<u8>) -> Result<Result<Option<Shot>>> {
-        let f = match self.ask(&Ask::Grab { monitor: monitor as u32 })? {
+    fn grab(&mut self, monitor: usize, mut buf: Vec<u8>, wait: Duration) -> Result<Result<Option<Shot>>> {
+        let f = match self.ask(&Ask::Grab { monitor: monitor as u32, wait: wait.as_millis() as u32 })? {
             Reply::Same => return Ok(Ok(None)),
             Reply::Failed(e) => return Ok(Err(anyhow::anyhow!(e))),
             Reply::Frame(f) => f,
@@ -687,18 +687,18 @@ impl ScreenSource for Screen {
         self.local.monitors()
     }
 
-    fn grab(&mut self, monitor: usize, mut buf: Vec<u8>) -> Result<Option<Shot>> {
+    fn grab(&mut self, monitor: usize, mut buf: Vec<u8>, wait: Duration) -> Result<Option<Shot>> {
         // Yardımcı masaüstü değişirken bağlantıyı kesebilir: bir kez hemen yeniden bağlan.
         for _ in 0..2 {
             let Some(l) = self.line.get() else { break };
-            match l.grab(monitor, std::mem::take(&mut buf)) {
+            match l.grab(monitor, std::mem::take(&mut buf), wait) {
                 Ok(r) => return r,
                 Err(e) => self.line.drop_link(&e),
             }
         }
         if !hidden_desktop() {
             self.hidden = None;
-            return self.local.grab(monitor, buf);
+            return self.local.grab(monitor, buf, wait);
         }
         let (since, warned) = self.hidden.get_or_insert((Instant::now(), false));
         // Oturum sürsün: görüntü, pencere kapanınca kendiliğinden gelir. Hizmete toparlanacak süre tanınır.

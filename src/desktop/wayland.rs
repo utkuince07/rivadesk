@@ -285,7 +285,7 @@ impl ScreenSource for PortalScreen {
         Ok(self.0.streams.iter().enumerate().map(name).collect())
     }
 
-    fn grab(&mut self, monitor: usize, mut buf: Vec<u8>) -> Result<Option<Shot>> {
+    fn grab(&mut self, monitor: usize, mut buf: Vec<u8>, wait: Duration) -> Result<Option<Shot>> {
         let s = self.0.streams.get(monitor).unwrap_or(&self.0.streams[0]);
         if let Some(e) = self.0.failed.lock().unwrap().clone() {
             bail!(e);
@@ -295,6 +295,10 @@ impl ScreenSource for PortalScreen {
             .arrived
             .wait_timeout_while(first, Duration::from_secs(3), |f| f.is_none())
             .unwrap();
+        if self.1 == monitor {
+            let still = |f: &mut Option<Frame>| f.as_ref().is_some_and(|f| !f.fresh);
+            frame = s.arrived.wait_timeout_while(frame, wait, still).unwrap().0;
+        }
         let f = frame.as_mut().context("Ekrandan henüz görüntü gelmedi")?;
         if !f.fresh && self.1 == monitor {
             return Ok(None);
