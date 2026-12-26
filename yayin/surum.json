@@ -2,26 +2,36 @@
  "dosyalar": {
   "windows": {
    "yol": "indir/RivaDesk-Windows.zip",
-   "boyut": 12344807,
-   "sha256": "ec2f5df3c3248ede024647fef043cd3df3fb2299ad318949236c6fd3c687025e"
+   "boyut": 12353582,
+   "sha256": "a33e7de192629b4083cd4f4d93254faa4d36c95c13e455d0c94b67668a948421"
   },
   "macos": {
    "yol": "indir/RivaDesk-macOS.zip",
-   "boyut": 22587640,
-   "sha256": "b8d3b5b1385a9df15cb10074ef1dec9c25126f41f70a805a4eaef81babf9a69d"
+   "boyut": 22623342,
+   "sha256": "9214577cf27a794d3ce898df6f516d6263efce3a224c5ca7dc1710eb01fc2c2b"
   },
   "android": {
    "yol": "indir/RivaDesk.apk",
-   "boyut": 33523162,
-   "sha256": "ac251908a8f262995ccdccba3e068d99569c6ef140a41ba27a92d69638faad57"
+   "boyut": 33531354,
+   "sha256": "ec714fd931a6b347888b9ecfffb20999c0d4764c012ca7679673722d92d77bad"
   },
   "linux": {
    "yol": "indir/RivaDesk-Linux.AppImage",
-   "boyut": 16390648,
-   "sha256": "ad7a68df0818142c291bf60975547d133199b8a0b191f2091ff13de391616516"
+   "boyut": 16402936,
+   "sha256": "6ceadedec0799d43ac7095936698eec75c11322d348f6e5c9397320f2a75c5a9"
   }
  },
  "surumler": [
+  {
+   "surum": "0.9.2",
+   "tarih": "2026-12-26",
+   "notlar": [
+    "Daha az pil ve işlemci: ekran dururken program neredeyse hiç çalışmaz, bir şey değişince hemen uyanır. Kazanç için iki tarafı da güncelleyin",
+    "Yeni \"Kare hızı\" seçimi: 60 (en akıcı) ya da 30 (az pil harcar)",
+    "Android: telefonun pil tasarrufu açıkken görüntü kendiliğinden daha az pil harcayan ayara geçer",
+    "Android: ilk kurulumda görüntü 1080p ile sınırlı başlar, menüden \"Özgün\" seçilebilir"
+   ]
+  },
   {
    "surum": "0.9.1",
    "tarih": "2026-12-25",
