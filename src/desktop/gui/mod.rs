@@ -413,7 +413,8 @@ impl App {
             p2p::or_builtin(&self.cfg.relay),
             proto::device_name(),
             crate::files::download_dir(),
-            move || wake.request_repaint(),
+            // Gecikmesiz istek pencereyi iki kez çizdirir; video karesinde ikincisi boşunadır.
+            move || wake.request_repaint_after(Duration::from_nanos(1)),
         );
         self.password.clear();
         self.view = Some(View::new(session, self.cfg.quality, self.cfg.limit, self.cfg.rate));
